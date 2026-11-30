@@ -36,6 +36,9 @@ interface SmcResponse {
     asOf: number | null;
     structure: {
       trend: number;
+      internalTrend: number;
+      lastInternalSwingHigh: { price: number } | null;
+      lastInternalSwingLow: { price: number } | null;
       lastSwingHigh: { price: number } | null;
       lastSwingLow: { price: number } | null;
       equilibrium: number | null;
@@ -43,6 +46,7 @@ interface SmcResponse {
       discount: boolean;
     };
     recentSweep: { direction: string; price: number; time: number } | null;
+    liquidityPools: Array<{ id: string; side: string; price: number; swept: boolean }>;
     activeFvgs: Array<{ id: string; direction: string; top: number; bottom: number; touched: boolean }>;
     activeOrderBlocks: Array<{ id: string; direction: string; top: number; bottom: number; touched: boolean }>;
     setups: Array<{ id: string; direction: string; status: string; entryPrice: number; stopPrice: number; targetPrice: number; resultR: number | null }>;
@@ -251,7 +255,7 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
           </div>
           {analysis && metrics ? (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-9 gap-1.5">
                 {[
                   ["Setups", String(metrics.setups)],
                   ["Wins", String(metrics.wins)],
@@ -261,6 +265,7 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
                   ["Expectancy", metrics.expectancyR.toFixed(2) + "R"],
                   ["Active", String(metrics.active)],
                   ["FVG / OB", analysis.activeFvgs.length + " / " + analysis.activeOrderBlocks.length],
+                  ["Liquidity pools", String(analysis.liquidityPools.length)],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded border border-[#1b2a35] bg-[#0a121a] p-2 min-w-0">
                     <div className="text-[8px] text-[#687e90]">{label}</div>
@@ -268,10 +273,13 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[9px] text-[#8193a3]">
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-[9px] text-[#8193a3]">
                 <div>Last swing high <span className="text-[#e5edf4] tnum">{fmtPrice(analysis.structure.lastSwingHigh?.price)}</span></div>
                 <div>Last swing low <span className="text-[#e5edf4] tnum">{fmtPrice(analysis.structure.lastSwingLow?.price)}</span></div>
+                <div>Internal trend <span className="text-[#e5edf4]">{analysis.structure.internalTrend === 1 ? "BULLISH" : analysis.structure.internalTrend === -1 ? "BEARISH" : "NEUTRAL"}</span></div>
                 <div>Equilibrium <span className="text-[#e5edf4] tnum">{fmtPrice(analysis.structure.equilibrium)}</span></div>
+                <div>Internal high / low <span className="text-[#e5edf4] tnum">{fmtPrice(analysis.structure.lastInternalSwingHigh?.price)} / {fmtPrice(analysis.structure.lastInternalSwingLow?.price)}</span></div>
+                <div>Liquidity pools <span className="text-[#e5edf4]">{analysis.liquidityPools.filter((pool) => !pool.swept).length} active / {analysis.liquidityPools.filter((pool) => pool.swept).length} swept</span></div>
                 <div>Latest sweep <span className="text-[#e5edf4]">{analysis.recentSweep?.direction ?? "—"}</span></div>
               </div>
               {analysis.setups.length > 0 ? (
