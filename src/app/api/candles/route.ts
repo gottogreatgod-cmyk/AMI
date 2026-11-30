@@ -3,6 +3,7 @@ import { getBars } from "@/lib/data/providers";
 import { getInstrument } from "@/lib/data/instruments";
 import { requireSession, badRequest, serverError } from "@/lib/api";
 import { TIMEFRAMES, type Timeframe } from "@/lib/engine/types";
+import { getTradingViewBars } from "@/lib/data/tradingview";
 
 export const dynamic = "force-dynamic";
 
@@ -19,12 +20,18 @@ export async function GET(req: NextRequest) {
     const inst = getInstrument(symbol);
     if (!inst) return badRequest(`unknown symbol ${symbol}`);
     if (!TIMEFRAMES.includes(tf)) return badRequest(`unknown timeframe ${tf}`);
+    const source = sp.get("source") ?? "provider";
+    if (source !== "provider" && source !== "tradingview") return badRequest("unknown candle source");
 
-    const { bars, quality } = await getBars(symbol, tf, { days });
+    const snapshot = source === "tradingview"
+      ? await getTradingViewBars(guard.userId, symbol, tf, { days, limit })
+      : await getBars(symbol, tf, { days });
+    const { bars, quality } = snapshot;
     const sliced = bars.length > limit ? bars.slice(bars.length - limit) : bars;
     return NextResponse.json({
       symbol,
       tf,
+      source,
       bars: sliced,
       quality: { ...quality, bars: sliced.length },
     });
