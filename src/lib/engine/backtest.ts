@@ -27,6 +27,7 @@ import type {
 } from "./types";
 import { adx, atr, bollinger, donchian, ema, rsi as rsiSeries } from "./indicators";
 import type { Instrument } from "@/lib/data/instruments";
+import { calculateSmc } from "./smc";
 
 export interface Diagnostics {
   startingEquity: number;
@@ -128,6 +129,7 @@ interface Series {
   dc: ReturnType<typeof donchian> | null;
   bb: ReturnType<typeof bollinger> | null;
   rsi: number[] | null;
+  smc: ReturnType<typeof calculateSmc> | null;
 }
 
 function computeSeries(bars: Bar[], cfg: StrategyConfig): Series {
@@ -144,6 +146,7 @@ function computeSeries(bars: Bar[], cfg: StrategyConfig): Series {
       cfg.entry.kind === "rsi-extreme" || cfg.exit.exitOnRsiMid
         ? rsiSeries(closes, cfg.entry.rsiPeriod ?? 2)
         : null,
+    smc: cfg.entry.kind === "smc-setup" ? calculateSmc(cfg.key, cfg.timeframe, bars, cfg.entry.smc) : null,
   };
   return s;
 }
@@ -186,6 +189,12 @@ function entrySignalAt(bars: Bar[], i: number, cfg: StrategyConfig, s: Series): 
         if (mom > 0 && trendOk) longOk = true;
         if (mom < 0 && trendOk) shortOk = true;
       }
+      break;
+    }
+    case "smc-setup": {
+      const smcSignal = s.smc?.signals[i] ?? 0;
+      longOk = smcSignal === 1;
+      shortOk = smcSignal === -1;
       break;
     }
   }
@@ -244,6 +253,9 @@ export function computeWarmup(cfg: StrategyConfig): number {
   if (cfg.entry.bbPeriod) w = Math.max(w, cfg.entry.bbPeriod + 1);
   if (cfg.entry.rsiPeriod) w = Math.max(w, cfg.entry.rsiPeriod + 2);
   if (cfg.entry.momentumLookback) w = Math.max(w, cfg.entry.momentumLookback + 1);
+  if (cfg.entry.smc) {
+    w = Math.max(w, cfg.entry.smc.pivotLength * 2 + 16, cfg.entry.smc.orderBlockLookback + cfg.entry.smc.pivotLength * 2);
+  }
   return w;
 }
 
@@ -302,7 +314,7 @@ export function runBacktest(
   let cash = startingEquity;
   let pos: OpenPos | null = null;
   let pendingExit = false; // signal exit fired at previous close → exit at this bar's open
-  let pendingEntry: { dir: 1 | -1; signalIdx: number } | null = null;
+  let pendingEntry: { dir: 1 | -1; signalIdx: number; stopPrice: number | null } | null = null;
   let tradeId = 0;
   let halted = false; // account blown (equity ≤ 2% of start) — no further entries
 
@@ -343,52 +355,37 @@ export function runBacktest(
     }
 
     if (pendingEntry && !pos && !halted) {
-      const { dir, signalIdx } = pendingEntry;
+      const { dir, signalIdx, stopPrice: structuralStop } = pendingEntry;
       pendingEntry = null;
       const entryPrice = bar.o;
-      const atrAtSignal = s.atr[signalIdx];
-      const stopDist = Math.max(atrAtSignal * cfg.risk.stopAtr, entryPrice * 1e-6);
-      let qty: number;
-      let leverageCapped = false;
-      if (cfg.risk.sizeMode === "leverage") {
-        // leverage-sized preset: notional = equity × cap (the cautionary path)
-        qty = (equity * cfg.risk.leverageCap) / entryPrice;
-      } else {
-        // size from the stop; the cap only shortens the wick that ends it
-        const qtyRisk = (equity * cfg.risk.riskPerTrade) / stopDist;
-        const qtyCap = (equity * cfg.risk.leverageCap) / entryPrice;
-        qty = Math.min(qtyRisk, qtyCap);
-        leverageCapped = qtyCap < qtyRisk;
+      const validStructuralStop = structuralStop == null || (dir === 1 ? structuralStop < entryPrice : structuralStop > entryPrice);
+      if (validStructuralStop) {
+        const atrAtSignal = s.atr[signalIdx];
+        const fallbackStopDist = Math.max(atrAtSignal * cfg.risk.stopAtr, entryPrice * 1e-6);
+        const stopDist = structuralStop == null ? fallbackStopDist : Math.abs(entryPrice - structuralStop);
+        let qty: number;
+        let leverageCapped = false;
+        if (cfg.risk.sizeMode === "leverage") {
+          qty = (equity * cfg.risk.leverageCap) / entryPrice;
+        } else {
+          const qtyRisk = (equity * cfg.risk.riskPerTrade) / stopDist;
+          const qtyCap = (equity * cfg.risk.leverageCap) / entryPrice;
+          qty = Math.min(qtyRisk, qtyCap);
+          leverageCapped = qtyCap < qtyRisk;
+        }
+        if (leverageCapped) diagnostics.leverageCappedEntries++;
+        const notional = qty * entryPrice;
+        const lev = notional / Math.max(equity, 1e-9);
+        const liqMoveFrac = lev > 1 ? (1 / lev) * (1 - mmr) : Infinity;
+        const liqPrice = Number.isFinite(liqMoveFrac) ? entryPrice * (1 - dir * liqMoveFrac) : null;
+        if (liqPrice !== null && Math.abs(entryPrice - liqPrice) < stopDist) diagnostics.liquidationBoundEntries++;
+        const stop = structuralStop ?? entryPrice - dir * stopDist;
+        const target = cfg.exit.takeR ? entryPrice + dir * stopDist * cfg.exit.takeR : null;
+        pos = {
+          dir, entryIdx: i, entryTs: bar.t, entryPrice, qty, stop, target,
+          plannedRisk: qty * stopDist, liqPrice, entryLev: lev, mfeR: 0, maeR: 0, leverageCapped,
+        };
       }
-      if (leverageCapped) diagnostics.leverageCappedEntries++;
-      const notional = qty * entryPrice;
-      const lev = notional / Math.max(equity, 1e-9);
-      // liquidation move as a FRACTION of the entry price: (1/lev) × (1 − mmr)
-      // at 300× this is ±0.33% of price — inside the noise of a single 15m candle
-      const liqMoveFrac = lev > 1 ? (1 / lev) * (1 - mmr) : Infinity;
-      const liqPrice = Number.isFinite(liqMoveFrac)
-        ? entryPrice * (1 - dir * liqMoveFrac)
-        : null;
-      if (liqPrice !== null && Math.abs(entryPrice - liqPrice) < stopDist) {
-        diagnostics.liquidationBoundEntries++;
-      }
-      const stop = entryPrice - dir * stopDist;
-      const target = cfg.exit.takeR ? entryPrice + dir * stopDist * cfg.exit.takeR : null;
-      pos = {
-        dir,
-        entryIdx: i,
-        entryTs: bar.t,
-        entryPrice,
-        qty,
-        stop,
-        target,
-        plannedRisk: qty * stopDist,
-        liqPrice,
-        entryLev: lev,
-        mfeR: 0,
-        maeR: 0,
-        leverageCapped,
-      };
     }
 
     // ---- 2. intrabar management (liquidation → stop → target) -------------
@@ -542,7 +539,7 @@ export function runBacktest(
             htfOk = sig === 1 ? gate === 1 : gate === -1; // strict alignment
           }
         }
-        if (htfOk) pendingEntry = { dir: sig as 1 | -1, signalIdx: i };
+        if (htfOk) pendingEntry = { dir: sig as 1 | -1, signalIdx: i, stopPrice: s.smc?.stopPrices[i] ?? null };
       }
     }
 
