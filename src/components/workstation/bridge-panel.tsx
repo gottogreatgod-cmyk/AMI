@@ -93,7 +93,7 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
   }, []);
 
   const refreshSmc = useCallback(async () => {
-    const params = new URLSearchParams({ symbol: focusSymbol, tf: "5m", days: "30" });
+    const params = new URLSearchParams({ symbol: focusSymbol, tf: "5m", days: "2" });
     const response = await fetch("/api/smc?" + params.toString(), { cache: "no-store" });
     if (!response.ok) throw new Error("SMC snapshot unavailable for " + focusSymbol + ".");
     setSmc((await response.json()) as SmcResponse);
