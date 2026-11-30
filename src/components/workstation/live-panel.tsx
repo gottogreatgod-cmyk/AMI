@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Crosshair, Radar, RefreshCw, ShieldAlert, Target } from "lucide-react";
+import { Activity, AlertTriangle, Crosshair, Radar, RefreshCw, ShieldAlert, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -161,7 +161,8 @@ export function LivePanel({
 
   const analysis = smc.data?.analysis;
   const market = markets.data?.markets.find((item) => item.symbol === focusSymbol);
-  const latestBar = candles.data?.bars?.[candles.data.bars.length - 1] ?? null;
+  const candleBars = candles.data?.bars ?? [];
+  const latestBar = candleBars[candleBars.length - 1] ?? null;
   const quoteIsFresh = !!market?.fresh && !!markets.data && Date.now() - markets.data.fetchedAt < 90_000;
   const quote = quoteIsFresh && market?.price != null ? market.price : latestBar?.c ?? null;
   const decimals = market?.decimals ?? symbols.find((item) => item.symbol === focusSymbol)?.decimals ?? 2;
@@ -496,7 +497,7 @@ function Metric({ label, value, detail, tone }: { label: string; value: string; 
   return (
     <div className="rounded-lg border border-[#1e303d] bg-[#0d1720] px-3 py-2 min-w-0">
       <div className="text-[8px] font-bold tracking-[0.08em] text-[#687e90] truncate">{label}</div>
-      <div className={cn("text-[14px] font-extrabold tnum truncate mt-0.5", tone ?? "text-[#d5e0e9")}>{value}</div>
+      <div className={cn("text-[14px] font-extrabold tnum truncate mt-0.5", tone ?? "text-[#d5e0e9]"}>{value}</div>
       <div className="text-[8px] text-[#687e90] truncate mt-0.5">{detail}</div>
     </div>
   );
