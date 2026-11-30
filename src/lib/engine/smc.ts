@@ -11,6 +11,8 @@ export type SmcSetupStatus = "WAITING" | "TRIGGERED" | "OPEN" | "TARGET_HIT" | "
 
 export interface SmcConfig {
   pivotLength: number;
+  internalPivotLength: number;
+  equalLiquidityToleranceAtr: number;
   maxBarsAfterSweep: number;
   minDisplacementAtr: number;
   minFvgAtr: number;
@@ -25,7 +27,8 @@ export interface SmcConfig {
 }
 
 export const DEFAULT_SMC_CONFIG: SmcConfig = {
-  pivotLength: 3, maxBarsAfterSweep: 20, minDisplacementAtr: 0.8, minFvgAtr: 0.05,
+  pivotLength: 3, internalPivotLength: 2, equalLiquidityToleranceAtr: 0.1,
+  maxBarsAfterSweep: 20, minDisplacementAtr: 0.8, minFvgAtr: 0.05,
   orderBlockLookback: 12, requireOrderBlockOverlap: false, requirePremiumDiscount: false,
   stopBufferAtr: 0.1, targetR: 2, maxHoldingBars: 120, maxSetups: 12, sessionFilter: "any",
 };
@@ -35,11 +38,21 @@ export interface SmcZone {
   id: string; direction: SmcDirection; top: number; bottom: number;
   formedIndex: number; formedAt: number; touched: boolean; mitigated: boolean; invalidated: boolean;
 }
+export interface SmcLiquidityPool {
+  id: string;
+  side: "buy-side" | "sell-side";
+  price: number;
+  firstPivotIndex: number;
+  secondPivotIndex: number;
+  formedIndex: number;
+  formedAt: number;
+  swept: boolean;
+}
 export interface SmcEvent {
-  type: "SWEEP" | "BOS" | "CHOCH" | "MSS" | "FVG" | "ORDER_BLOCK" | "SETUP_CREATED" |
+  type: "SWEEP" | "EQUAL_HIGHS" | "EQUAL_LOWS" | "BOS" | "CHOCH" | "MSS" | "FVG" | "ORDER_BLOCK" | "SETUP_CREATED" |
     "SETUP_TRIGGERED" | "TARGET_HIT" | "STOP_HIT" | "SETUP_EXPIRED" | "SETUP_INVALIDATED";
   direction: SmcDirection | null; index: number; time: number; price: number;
-  setupId?: string; detail?: string;
+  setupId?: string; detail?: string; scope?: "internal" | "external";
 }
 export interface SmcSetup {
   id: string; direction: SmcDirection; status: SmcSetupStatus;
@@ -58,15 +71,18 @@ export interface SmcMetrics {
 export interface SmcResult {
   symbol: string; timeframe: string; asOf: number | null;
   structure: {
-    trend: -1 | 0 | 1; lastSwingHigh: SmcSwing | null; lastSwingLow: SmcSwing | null;
+    trend: -1 | 0 | 1; internalTrend: -1 | 0 | 1;
+    lastSwingHigh: SmcSwing | null; lastSwingLow: SmcSwing | null;
+    lastInternalSwingHigh: SmcSwing | null; lastInternalSwingLow: SmcSwing | null;
     equilibrium: number | null; premium: boolean; discount: boolean;
   };
-  recentSweep: SmcEvent | null; activeFvgs: SmcZone[]; activeOrderBlocks: SmcZone[];
+  recentSweep: SmcEvent | null; liquidityPools: SmcLiquidityPool[];
+  activeFvgs: SmcZone[]; activeOrderBlocks: SmcZone[];
   setups: SmcSetup[]; events: SmcEvent[]; metrics: SmcMetrics;
   signals: Array<0 | 1 | -1>; stopPrices: Array<number | null>;
 }
 interface PendingSweep {
-  direction: SmcDirection; index: number; extreme: number; pivotIndex: number;
+  direction: SmcDirection; index: number; extreme: number; level: number; pivotIndex: number;
 }
 function pivotHigh(bars: Bar[], index: number, width: number): boolean {
   const v = bars[index]?.h;
@@ -131,19 +147,57 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
   const setups: SmcSetup[] = [];
   const fvgs: SmcZone[] = [];
   const orderBlocks: SmcZone[] = [];
+  const liquidityPools: SmcLiquidityPool[] = [];
   const events: SmcEvent[] = [];
   let high: SmcSwing | null = null;
   let low: SmcSwing | null = null;
+  let internalHigh: SmcSwing | null = null;
+  let internalLow: SmcSwing | null = null;
   let trend: -1 | 0 | 1 = 0;
+  let internalTrend: -1 | 0 | 1 = 0;
   let sweep: PendingSweep | null = null;
   let sweptHigh = -1, sweptLow = -1, brokenHigh = -1, brokenLow = -1, sequence = 0;
+  let internalBrokenHigh = -1, internalBrokenLow = -1, liquiditySequence = 0;
 
   for (let i = 0; i < n; i++) {
     const bar = bars[i], a = atr[i];
     const p = i - cfg.pivotLength;
     if (p >= cfg.pivotLength) {
-      if (pivotHigh(bars, p, cfg.pivotLength)) high = { index: p, time: bars[p].t, price: bars[p].h };
-      if (pivotLow(bars, p, cfg.pivotLength)) low = { index: p, time: bars[p].t, price: bars[p].l };
+      if (pivotHigh(bars, p, cfg.pivotLength)) {
+        const nextHigh = { index: p, time: bars[p].t, price: bars[p].h };
+        if (high && !Number.isNaN(a) && Math.abs(high.price - nextHigh.price) <= a * cfg.equalLiquidityToleranceAtr) {
+          const poolPrice = (high.price + nextHigh.price) / 2;
+          const poolId = "eqh-" + String(bar.t) + "-" + String(liquiditySequence++);
+          liquidityPools.push({
+            id: poolId, side: "buy-side", price: poolPrice,
+            firstPivotIndex: high.index, secondPivotIndex: nextHigh.index,
+            formedIndex: i, formedAt: bar.t, swept: false,
+          });
+          events.push({ type: "EQUAL_HIGHS", direction: "bearish", index: i, time: bar.t, price: poolPrice, detail: "confirmed equal-high buy-side liquidity" });
+        }
+        high = nextHigh;
+      }
+      if (pivotLow(bars, p, cfg.pivotLength)) {
+        const nextLow = { index: p, time: bars[p].t, price: bars[p].l };
+        if (low && !Number.isNaN(a) && Math.abs(low.price - nextLow.price) <= a * cfg.equalLiquidityToleranceAtr) {
+          const poolPrice = (low.price + nextLow.price) / 2;
+          const poolId = "eql-" + String(bar.t) + "-" + String(liquiditySequence++);
+          liquidityPools.push({
+            id: poolId, side: "sell-side", price: poolPrice,
+            firstPivotIndex: low.index, secondPivotIndex: nextLow.index,
+            formedIndex: i, formedAt: bar.t, swept: false,
+          });
+          events.push({ type: "EQUAL_LOWS", direction: "bullish", index: i, time: bar.t, price: poolPrice, detail: "confirmed equal-low sell-side liquidity" });
+        }
+        low = nextLow;
+      }
+    }
+
+    // Internal swings are tracked independently from the external dealing range.
+    const ip = i - cfg.internalPivotLength;
+    if (ip >= cfg.internalPivotLength) {
+      if (pivotHigh(bars, ip, cfg.internalPivotLength)) internalHigh = { index: ip, time: bars[ip].t, price: bars[ip].h };
+      if (pivotLow(bars, ip, cfg.internalPivotLength)) internalLow = { index: ip, time: bars[ip].t, price: bars[ip].l };
     }
 
     // FVG/OB state is updated only after the zone's formation bar.
@@ -197,28 +251,53 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
       }
     }
 
-    // Sweep of confirmed swing liquidity followed by a close reclaim.
-    if (low && low.index !== sweptLow && bar.l < low.price && bar.c > low.price) {
-      sweep = { direction: "bullish", index: i, extreme: bar.l, pivotIndex: low.index };
+    // Sweep equal-high/equal-low pools first; otherwise use the latest confirmed swing.
+    const sweptLowPool = liquidityPools.find((pool) =>
+      pool.side === "sell-side" && !pool.swept && i > pool.formedIndex && bar.l < pool.price && bar.c > pool.price
+    );
+    const sweptHighPool = liquidityPools.find((pool) =>
+      pool.side === "buy-side" && !pool.swept && i > pool.formedIndex && bar.h > pool.price && bar.c < pool.price
+    );
+    if (sweptLowPool) {
+      sweptLowPool.swept = true;
+      sweep = { direction: "bullish", index: i, extreme: bar.l, level: sweptLowPool.price, pivotIndex: sweptLowPool.secondPivotIndex };
+      events.push({ type: "SWEEP", direction: "bullish", index: i, time: bar.t, price: bar.l, detail: "equal-low sell-side liquidity swept and reclaimed" });
+    } else if (low && low.index !== sweptLow && bar.l < low.price && bar.c > low.price) {
+      sweep = { direction: "bullish", index: i, extreme: bar.l, level: low.price, pivotIndex: low.index };
       sweptLow = low.index;
-      events.push({ type: "SWEEP", direction: "bullish", index: i, time: bar.t, price: bar.l, detail: "sell-side liquidity swept and reclaimed" });
+      events.push({ type: "SWEEP", direction: "bullish", index: i, time: bar.t, price: bar.l, detail: "sell-side swing liquidity swept and reclaimed" });
     }
-    if (high && high.index !== sweptHigh && bar.h > high.price && bar.c < high.price) {
-      sweep = { direction: "bearish", index: i, extreme: bar.h, pivotIndex: high.index };
+    if (sweptHighPool) {
+      sweptHighPool.swept = true;
+      sweep = { direction: "bearish", index: i, extreme: bar.h, level: sweptHighPool.price, pivotIndex: sweptHighPool.secondPivotIndex };
+      events.push({ type: "SWEEP", direction: "bearish", index: i, time: bar.t, price: bar.h, detail: "equal-high buy-side liquidity swept and reclaimed" });
+    } else if (high && high.index !== sweptHigh && bar.h > high.price && bar.c < high.price) {
+      sweep = { direction: "bearish", index: i, extreme: bar.h, level: high.price, pivotIndex: high.index };
       sweptHigh = high.index;
-      events.push({ type: "SWEEP", direction: "bearish", index: i, time: bar.t, price: bar.h, detail: "buy-side liquidity swept and reclaimed" });
+      events.push({ type: "SWEEP", direction: "bearish", index: i, time: bar.t, price: bar.h, detail: "buy-side swing liquidity swept and reclaimed" });
     }
     if (sweep && i - sweep.index > cfg.maxBarsAfterSweep) sweep = null;
+
+    if (internalHigh && internalHigh.index !== internalBrokenHigh && bar.c > internalHigh.price) {
+      internalBrokenHigh = internalHigh.index;
+      events.push({ type: internalTrend === -1 ? "CHOCH" : "BOS", direction: "bullish", index: i, time: bar.t, price: internalHigh.price, detail: "internal structure break", scope: "internal" });
+      internalTrend = 1;
+    }
+    if (internalLow && internalLow.index !== internalBrokenLow && bar.c < internalLow.price) {
+      internalBrokenLow = internalLow.index;
+      events.push({ type: internalTrend === 1 ? "CHOCH" : "BOS", direction: "bearish", index: i, time: bar.t, price: internalLow.price, detail: "internal structure break", scope: "internal" });
+      internalTrend = -1;
+    }
 
     let upBreak = false, downBreak = false;
     if (high && high.index !== brokenHigh && bar.c > high.price) {
       upBreak = true; brokenHigh = high.index;
-      events.push({ type: trend === -1 ? "CHOCH" : "BOS", direction: "bullish", index: i, time: bar.t, price: high.price });
+      events.push({ type: trend === -1 ? "CHOCH" : "BOS", direction: "bullish", index: i, time: bar.t, price: high.price, detail: "external structure break", scope: "external" });
       trend = 1;
     }
     if (low && low.index !== brokenLow && bar.c < low.price) {
       downBreak = true; brokenLow = low.index;
-      events.push({ type: trend === 1 ? "CHOCH" : "BOS", direction: "bearish", index: i, time: bar.t, price: low.price });
+      events.push({ type: trend === 1 ? "CHOCH" : "BOS", direction: "bearish", index: i, time: bar.t, price: low.price, detail: "external structure break", scope: "external" });
       trend = -1;
     }
 
@@ -292,10 +371,11 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
   const close = last?.c ?? null;
   return {
     symbol, timeframe, asOf: last?.ct ?? null,
-    structure: { trend, lastSwingHigh: high, lastSwingLow: low, equilibrium,
+    structure: { trend, internalTrend, lastSwingHigh: high, lastSwingLow: low, lastInternalSwingHigh: internalHigh, lastInternalSwingLow: internalLow, equilibrium,
       premium: equilibrium != null && close != null ? close > equilibrium : false,
       discount: equilibrium != null && close != null ? close < equilibrium : false },
     recentSweep: [...events].reverse().find((e) => e.type === "SWEEP") ?? null,
+    liquidityPools: liquidityPools.slice(-20),
     activeFvgs: fvgs.filter((z) => !z.mitigated && !z.invalidated).slice(-20),
     activeOrderBlocks: orderBlocks.filter((z) => !z.invalidated && !z.mitigated).slice(-20),
     setups: setups.slice(-cfg.maxSetups), events: events.slice(-300), metrics: buildMetrics(setups),
