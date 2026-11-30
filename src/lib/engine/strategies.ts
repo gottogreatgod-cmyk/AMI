@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Starter strategy registry — the five rule sets, including the 300× case,
+// Starter strategy registry — six rule sets, including the 300× case,
 // on purpose. Every config is data; the engine is one.
 // ---------------------------------------------------------------------------
 
@@ -142,6 +142,10 @@ export function validateConfig(cfg: StrategyConfig): string[] {
     if (!smc) errs.push("entry.smc required for smc-setup");
     else {
       if (smc.pivotLength < 2 || smc.pivotLength > 20) errs.push("SMC pivotLength must be in [2, 20]");
+      if (smc.internalPivotLength < 1 || smc.internalPivotLength > 20) errs.push("SMC internalPivotLength must be in [1, 20]");
+      if (smc.equalLiquidityToleranceAtr < 0 || smc.equalLiquidityToleranceAtr > 2) errs.push("SMC equalLiquidityToleranceAtr must be in [0, 2]");
+      if (smc.stopBufferAtr < 0 || smc.stopBufferAtr > 5) errs.push("SMC stopBufferAtr must be in [0, 5]");
+      if (smc.maxHoldingBars < 1 || smc.maxHoldingBars > 5000) errs.push("SMC maxHoldingBars must be in [1, 5000]");
       if (smc.maxBarsAfterSweep < 2 || smc.maxBarsAfterSweep > 200) errs.push("SMC maxBarsAfterSweep must be in [2, 200]");
       if (smc.minDisplacementAtr <= 0 || smc.minDisplacementAtr > 10) errs.push("SMC minDisplacementAtr must be in (0, 10]");
       if (smc.minFvgAtr < 0 || smc.minFvgAtr > 5) errs.push("SMC minFvgAtr must be in [0, 5]");
