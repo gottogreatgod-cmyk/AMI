@@ -1,3 +1,5 @@
+import type { SmcConfig } from "./smc";
+
 // ---------------------------------------------------------------------------
 // AMI Unified Quant Engine — canonical type contracts
 // One engine, one set of contracts. Every strategy, every market, every
