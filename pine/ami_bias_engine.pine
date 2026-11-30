@@ -78,10 +78,6 @@ if preset == "Donchian 1D trail (3×)" and not timeframe.isdaily
     runtime.error("The Donchian 1D preset requires a 1D chart. Select Custom to use another timeframe.")
 if preset == "4H Donchian trend rider" and timeframe.in_seconds() != 4 * 60 * 60
     runtime.error("The 4H Donchian trend rider requires a 4H chart. Select Custom to use another timeframe.")
-if preset == "Donchian 1D trail (3×)" and not timeframe.isdaily
-    runtime.error("The Donchian 1D preset requires a 1D chart. Select Custom to use another timeframe.")
-if preset == "4H Donchian trend rider" and timeframe.in_seconds() != 4 * 60 * 60
-    runtime.error("The 4H Donchian trend rider requires a 4H chart. Select Custom to use another timeframe.")
 if timeframe.in_seconds(htfTf) <= timeframe.in_seconds() and htfType != "Off"
     runtime.error("Bias timeframe (" + htfTf + ") must be higher than the chart timeframe. Pick a lower chart timeframe or a higher bias timeframe.")
 
