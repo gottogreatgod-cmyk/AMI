@@ -7,6 +7,7 @@ import { TIMEFRAMES, type Timeframe } from "@/lib/engine/types";
 import { calculateSmc, DEFAULT_SMC_CONFIG, SMC_ENGINE_VERSION } from "@/lib/engine/smc";
 import { DEFAULT_WORKSPACE_SETTINGS, parseWorkspaceSettings, toSmcOverrides } from "@/lib/settings/confluence";
 import { persistSmcTrace } from "@/lib/engine/smc-trace";
+import { getTradingViewBars } from "@/lib/data/tradingview";
 
 export const dynamic = "force-dynamic";
 
@@ -23,10 +24,15 @@ export async function GET(req: NextRequest) {
     if (!TIMEFRAMES.includes(tf)) return badRequest("unsupported timeframe " + tf);
 
     const pivotLength = Math.min(20, Math.max(2, Number(sp.get("pivotLength") ?? DEFAULT_SMC_CONFIG.pivotLength) || DEFAULT_SMC_CONFIG.pivotLength));
+    const source = sp.get("source") ?? "provider";
+    if (source !== "provider" && source !== "tradingview") return badRequest("unknown SMC data source");
     const settingsRow = await db.userWorkspaceSettings.findUnique({ where: { userId: guard.userId } });
     const settings = settingsRow ? parseWorkspaceSettings(settingsRow.config) : DEFAULT_WORKSPACE_SETTINGS;
     const settingsVersion = settingsRow?.version ?? 0;
-    const { bars, quality } = await getBars(symbol, tf, { days, maxBars: 30_000 });
+    const snapshot = source === "tradingview"
+      ? await getTradingViewBars(guard.userId, symbol, tf, { days, limit: 10_000 })
+      : await getBars(symbol, tf, { days, maxBars: 30_000 });
+    const { bars, quality } = snapshot;
     const analysis = calculateSmc(symbol, tf, bars, { pivotLength, ...toSmcOverrides(settings) });
 
     let trace: {
@@ -58,6 +64,7 @@ export async function GET(req: NextRequest) {
     const { signals: _signals, stopPrices: _stopPrices, ...view } = analysis;
     return NextResponse.json({
       analysis: view,
+      source,
       trace,
       settingsVersion,
       dataQuality: quality,
@@ -70,6 +77,7 @@ export async function GET(req: NextRequest) {
         "The trace includes candidate candle OHLCV, ATR, evidence values, settings snapshot and engine version.",
         "The SMC setup metrics are a gross, per-setup OHLC simulation; use AMI strategy runs for portfolio-level net-of-costs results.",
         "Session filters in the TypeScript scanner use explicit UTC windows; the Pine companion uses timezone-aware TradingView sessions.",
+        source === "tradingview" ? "This analysis uses only confirmed OHLCV bars received from the TradingView webhook stream; historical candles are not backfilled by the Pine alert adapter." : "This analysis uses the configured AMI market-data provider.",
       ],
     });
   } catch (e) {

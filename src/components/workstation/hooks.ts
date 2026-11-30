@@ -7,53 +7,76 @@ import { useSession } from "next-auth/react";
 // Workstation shared hooks & formatters
 // ---------------------------------------------------------------------------
 
-export function usePolling<T>(url: string | null, intervalMs: number) {
+export function usePolling<T>(url: string | null, intervalMs: number, timeoutMs = 20_000) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const urlRef = useRef(url);
-  urlRef.current = url;
+  const [fetching, setFetching] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    let requestId = 0;
+    let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
 
     async function tick() {
-      const u = urlRef.current;
-      if (!u) {
-        setLoading(false);
+      if (!url) {
+        if (alive) setLoading(false);
         return;
       }
+      const id = ++requestId;
+      controller?.abort("superseded");
+      controller = new AbortController();
+      const activeController = controller;
+      const timeout = setTimeout(() => activeController.abort("timeout"), timeoutMs);
+      if (alive) setFetching(true);
       try {
-        const res = await fetch(u, { cache: "no-store" });
+        const res = await fetch(url, { cache: "no-store", signal: activeController.signal });
         if (res.status === 401) {
           if (alive) setError("Session expired — reload to sign in again.");
           setLoading(false);
           return;
         }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => null) as { error?: string } | null;
+          throw new Error(body?.error ?? `HTTP ${res.status}`);
+        }
         const json = (await res.json()) as T;
-        if (alive) {
+        if (alive && id === requestId) {
           setData(json);
           setError(null);
+          setLastUpdated(Date.now());
+          failures = 0;
         }
       } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : String(e));
+        const aborted = activeController.signal.aborted;
+        const reason = activeController.signal.reason;
+        if (!alive || id !== requestId || (aborted && reason !== "timeout")) return;
+        failures += 1;
+        setError(aborted ? `Request timed out after ${Math.round(timeoutMs / 1000)}s` : e instanceof Error ? e.message : String(e));
       } finally {
-        if (alive) {
+        clearTimeout(timeout);
+        if (alive && id === requestId) {
           setLoading(false);
-          timer = setTimeout(tick, intervalMs);
+          setFetching(false);
+          const backoff = failures ? Math.min(intervalMs, 1000 * 2 ** Math.min(failures - 1, 4)) : intervalMs;
+          timer = setTimeout(tick, backoff);
         }
       }
     }
     tick();
     return () => {
       alive = false;
+      requestId += 1;
+      controller?.abort("cleanup");
       clearTimeout(timer);
     };
-  }, [url, intervalMs]);
+  }, [url, intervalMs, timeoutMs, refreshToken]);
 
-  return { data, error, loading, refresh: () => setLoading(true) };
+  return { data, error, loading, fetching, lastUpdated, refresh: () => { setLoading(data === null); setRefreshToken((n) => n + 1); } };
 }
 
 export function useAuthGate() {

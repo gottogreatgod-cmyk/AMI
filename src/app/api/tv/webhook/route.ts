@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, badRequest, serverError } from "@/lib/api";
+import { getInstrument } from "@/lib/data/instruments";
+import { TIMEFRAMES, type Timeframe } from "@/lib/engine/types";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +13,7 @@ const EVENTS = new Set([
   "SETUP_CREATED", "SETUP_TRIGGERED", "TARGET_HIT", "STOP_HIT",
   "SETUP_EXPIRED", "SETUP_INVALIDATED",
   "FVG_TOUCHED", "FVG_MITIGATED", "FVG_INVALIDATED", "OB_TOUCHED", "OB_MITIGATED", "OB_INVALIDATED",
+  "BAR_CLOSE",
 ]);
 const finite = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -59,6 +62,9 @@ export async function POST(req: NextRequest) {
     if (!symbol || !tf || price == null || price <= 0) {
       return badRequest("symbol, timeframe and positive numeric price are required");
     }
+    if (event === "BAR_CLOSE" && (!getInstrument(symbol) || !TIMEFRAMES.includes(tf as Timeframe))) {
+      return badRequest("BAR_CLOSE requires a registered AMI symbol and supported timeframe");
+    }
 
     const barTime = finite(body.barTime);
     const setupId = boundedString(body.setupId, 100) || null;
@@ -66,9 +72,42 @@ export async function POST(req: NextRequest) {
     const eventKey = providedKey || [
       symbol, tf, barTime ?? "no-time", event, setupId ?? String(direction(body.dir)),
     ].join(":");
-    const details = body.details && typeof body.details === "object"
-      ? JSON.stringify(body.details).slice(0, 10_000)
-      : null;
+
+    let details: string | null = null;
+    if (event === "BAR_CLOSE") {
+      const input = body.details;
+      if (!input || typeof input !== "object" || Array.isArray(input)) {
+        return badRequest("BAR_CLOSE requires an OHLCV details object");
+      }
+      const row = input as Record<string, unknown>;
+      const openTime = finite(row.openTime);
+      const closeTime = finite(row.closeTime);
+      const open = finite(row.open);
+      const high = finite(row.high);
+      const low = finite(row.low);
+      const close = finite(row.close);
+      const volume = finite(row.volume);
+      if (
+        openTime == null || closeTime == null || open == null || high == null ||
+        low == null || close == null || volume == null ||
+        openTime <= 0 || closeTime <= openTime || !Number.isInteger(openTime) ||
+        !Number.isInteger(closeTime) || low <= 0 || volume < 0 ||
+        high < Math.max(open, close, low) || low > Math.min(open, close, high) ||
+        Math.abs(price - close) > Math.max(1e-8, Math.abs(close) * 1e-9) ||
+        (barTime != null && Math.abs(barTime - closeTime) > 1_000)
+      ) {
+        return badRequest("BAR_CLOSE contains invalid candle prices, volume or timestamps");
+      }
+      if (row.confirmed !== true) return badRequest("Only confirmed TradingView bars may be streamed");
+      details = JSON.stringify({
+        openTime, closeTime, open, high, low, close, volume,
+        confirmed: true,
+        tvTicker: boundedString(row.tvTicker, 100),
+      });
+    } else if (body.details && typeof body.details === "object" && !Array.isArray(body.details)) {
+      details = JSON.stringify(body.details);
+      if (details.length > 10_000) return badRequest("event details too large");
+    }
 
     try {
       const saved = await db.tradingViewEvent.create({
@@ -94,6 +133,29 @@ export async function POST(req: NextRequest) {
         where: { id: connection.id },
         data: { lastUsedAt: new Date() },
       });
+      if (event === "BAR_CLOSE" && barTime != null) {
+        const intervalMs: Record<string, number> = {
+          "5m": 300_000, "15m": 900_000, "45m": 2_700_000,
+          "1h": 3_600_000, "3h": 10_800_000, "4h": 14_400_000,
+          "1d": 86_400_000, "1w": 604_800_000,
+        };
+        const interval = intervalMs[tf];
+        if (interval && Math.floor(barTime / interval) % 500 === 0) {
+          try {
+            await db.tradingViewEvent.deleteMany({
+              where: {
+                userId: connection.userId,
+                event: "BAR_CLOSE",
+                symbol,
+                tf,
+                barTime: { lt: barTime - interval * 10_000 },
+              },
+            });
+          } catch {
+            // Retention maintenance must not invalidate an accepted bar.
+          }
+        }
+      }
       return NextResponse.json({ ok: true, id: saved.id, receivedAt: saved.receivedAt });
     } catch (e) {
       // TradingView may retry delivery. A duplicate eventKey is acknowledged,
@@ -119,7 +181,7 @@ export async function GET(req: NextRequest) {
     const where = {
       userId: guard.userId,
       ...(symbol ? { symbol } : {}),
-      ...(event && EVENTS.has(event) ? { event } : {}),
+      ...(event && EVENTS.has(event) ? { event } : { event: { not: "BAR_CLOSE" } }),
     };
     const [events, total] = await Promise.all([
       db.tradingViewEvent.findMany({ where, orderBy: { receivedAt: "desc" }, take: limit }),

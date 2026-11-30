@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import React from "react";
 import { MiniChart, type ChartMarker } from "./mini-chart";
 import { usePolling, fmtPrice } from "./hooks";
 import type { Bar, DataQuality, Timeframe } from "@/lib/engine/types";
@@ -12,10 +12,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { LayoutGrid } from "lucide-react";
+import { LayoutGrid, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 
 export interface ChartSlot {
+  id: string;
   symbol: string;
   tf: Timeframe;
 }
@@ -65,7 +67,7 @@ function ChartCard({
   onTfChange: (tf: Timeframe) => void;
   priceDecimals: number;
 }) {
-  const { data, loading } = usePolling<CandlesResponse>(
+  const { data, loading, error, fetching, refresh } = usePolling<CandlesResponse>(
     `/api/candles?symbol=${encodeURIComponent(slot.symbol)}&tf=${slot.tf}&limit=600&days=${daysForTf(slot.tf)}`,
     60_000
   );
@@ -126,7 +128,7 @@ function ChartCard({
         {loading && !data && <span>loading…</span>}
       </div>
       <div className="flex-1 min-h-0 px-1 pb-1">
-        <MiniChart bars={data?.bars ?? []} decimals={priceDecimals} chartId={`${slot.symbol}-${slot.tf}`} />
+        <MiniChart bars={data?.bars ?? []} decimals={priceDecimals} chartId={slot.id} loading={loading} error={error} onRetry={refresh} />
       </div>
       <div className="h-[20px] border-t border-[#1d2c38] flex items-center justify-between px-2 text-[8.5px] text-[#748999]">
         <span className="truncate">
@@ -163,22 +165,16 @@ export function DeskPanel({
   onFocus: (symbol: string) => void;
 }) {
   const preset = slots.length; // layout preset is derived from the slot count
+  const [layoutVersion, setLayoutVersion] = React.useState(0);
   const decimalsOf = (symbol: string) => symbols.find((s) => s.symbol === symbol)?.decimals ?? 2;
-  const gridClass =
-    preset === 1
-      ? "grid-cols-1 grid-rows-1"
-      : preset === 2
-        ? "grid-cols-1 sm:grid-cols-2 grid-rows-1"
-        : "grid-cols-1 sm:grid-cols-2 grid-rows-2";
-
   const setPresetSafe = (n: 1 | 2 | 4) => {
     const cur = [...slots];
-    while (cur.length < n) cur.push({ symbol: symbols[cur.length % symbols.length]?.symbol ?? "BTCUSDT", tf: "4h" });
+    while (cur.length < n) cur.push({ id: `chart-${cur.length + 1}`, symbol: symbols[cur.length % symbols.length]?.symbol ?? "BTCUSDT", tf: "4h" });
     onSlotsChange(cur.slice(0, n));
   };
 
   return (
-    <section className="panel flex flex-col min-h-0 min-w-0" aria-label="Chart desk">
+    <section className="panel flex-1 overflow-hidden flex flex-col min-h-0 min-w-0" aria-label="Chart desk">
       <div className="panel-head">
         <div className="flex items-center gap-2">
           <span>CHART CANVAS</span>
@@ -202,31 +198,33 @@ export function DeskPanel({
               {n}
             </Button>
           ))}
+          <Button size="sm" variant="ghost" onClick={() => setLayoutVersion((v) => v + 1)} className="h-6 w-7 p-0 text-[#8193a3]" aria-label="Reset chart layout">
+            <RotateCcw className="h-3 w-3" />
+          </Button>
         </div>
       </div>
-      <div className={cn("grid gap-1.5 p-1.5 flex-1 min-h-0", gridClass)}>
-        {slots.map((slot, i) => (
-          <ChartCard
-            key={i}
-            slot={slot}
-            symbols={symbols}
-            onFocus={() => onFocus(slot.symbol)}
-            isFocused={slot.symbol === focusSymbol}
-            onSymbolChange={(symbol) => {
-              const next = [...slots];
-              next[i] = { ...slot, symbol };
-              onSlotsChange(next);
-              onFocus(symbol);
-            }}
-            onTfChange={(tf) => {
-              const next = [...slots];
-              next[i] = { ...slot, tf };
-              onSlotsChange(next);
-            }}
-            priceDecimals={decimalsOf(slot.symbol)}
-          />
-        ))}
-      </div>
+      {preset === 4 ? (
+        <ResizablePanelGroup key={`desk-${layoutVersion}`} direction="vertical" autoSaveId="ami-desk-4-v1" className="flex-1 min-h-0 gap-1.5 p-1.5">
+          {[0, 1].map((row) => (
+            <React.Fragment key={row}>
+              {row > 0 && <ResizableHandle withHandle />}
+              <ResizablePanel defaultSize={50} minSize={25} className="min-h-0">
+                <ResizablePanelGroup direction="horizontal" autoSaveId={`ami-desk-4-row-${row}-v1`} className="gap-1.5">
+                  {[0, 1].map((col) => {
+                    const i = row * 2 + col;
+                    const slot = slots[i];
+                    return <React.Fragment key={slot.id}>{col > 0 && <ResizableHandle withHandle />}<ResizablePanel defaultSize={50} minSize={25} className="min-h-0 min-w-0"><ChartCard slot={slot} symbols={symbols} onFocus={() => onFocus(slot.symbol)} isFocused={slot.symbol === focusSymbol} onSymbolChange={(symbol) => { const next = [...slots]; next[i] = { ...slot, symbol }; onSlotsChange(next); onFocus(symbol); }} onTfChange={(tf) => { const next = [...slots]; next[i] = { ...slot, tf }; onSlotsChange(next); }} priceDecimals={decimalsOf(slot.symbol)} /></ResizablePanel></React.Fragment>;
+                  })}
+                </ResizablePanelGroup>
+              </ResizablePanel>
+            </React.Fragment>
+          ))}
+        </ResizablePanelGroup>
+      ) : (
+        <ResizablePanelGroup key={`desk-${layoutVersion}`} direction="horizontal" autoSaveId={`ami-desk-${preset}-v1`} className="flex-1 min-h-0 gap-1.5 p-1.5">
+          {slots.map((slot, i) => (<React.Fragment key={slot.id}>{i > 0 && <ResizableHandle withHandle />}<ResizablePanel defaultSize={100 / slots.length} minSize={preset === 1 ? 100 : 25} className="min-h-0 min-w-0"><ChartCard slot={slot} symbols={symbols} onFocus={() => onFocus(slot.symbol)} isFocused={slot.symbol === focusSymbol} onSymbolChange={(symbol) => { const next = [...slots]; next[i] = { ...slot, symbol }; onSlotsChange(next); onFocus(symbol); }} onTfChange={(tf) => { const next = [...slots]; next[i] = { ...slot, tf }; onSlotsChange(next); }} priceDecimals={decimalsOf(slot.symbol)} /></ResizablePanel></React.Fragment>))}
+        </ResizablePanelGroup>
+      )}
     </section>
   );
 }

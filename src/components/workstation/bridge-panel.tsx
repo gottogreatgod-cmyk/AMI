@@ -31,6 +31,14 @@ interface EventResponse {
   total: number;
   generatedAt: number;
 }
+interface BarStreamResponse {
+  symbol: string;
+  tf: string;
+  bars: Array<{ t: number; ct: number; o: number; h: number; l: number; c: number; v: number }>;
+  quality: { coverage: string; bars: number; note?: string };
+  latestReceivedAt: string | null;
+  tvTicker: string | null;
+}
 interface SmcResponse {
   analysis: {
     asOf: number | null;
@@ -75,6 +83,7 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
   const [tokenStatus, setTokenStatus] = useState<TokenStatus | null>(null);
   const [events, setEvents] = useState<EventResponse | null>(null);
   const [smc, setSmc] = useState<SmcResponse | null>(null);
+  const [barStream, setBarStream] = useState<BarStreamResponse | null>(null);
   const [oneTimeToken, setOneTimeToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [copyState, setCopyState] = useState("Copy secret");
@@ -99,24 +108,31 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
     setSmc((await response.json()) as SmcResponse);
   }, [focusSymbol]);
 
+  const refreshBarStream = useCallback(async () => {
+    const params = new URLSearchParams({ symbol: focusSymbol, tf: "5m", days: "30", limit: "1000" });
+    const response = await fetch("/api/tv/bars?" + params.toString(), { cache: "no-store" });
+    if (!response.ok) throw new Error("TradingView bar stream status unavailable.");
+    setBarStream((await response.json()) as BarStreamResponse);
+  }, [focusSymbol]);
+
   const refreshAll = useCallback(async () => {
     setError("");
     try {
-      await Promise.all([refreshTokenStatus(), refreshEvents(), refreshSmc()]);
+      await Promise.all([refreshTokenStatus(), refreshEvents(), refreshSmc(), refreshBarStream()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bridge refresh failed.");
     }
-  }, [refreshTokenStatus, refreshEvents, refreshSmc]);
+  }, [refreshTokenStatus, refreshEvents, refreshSmc, refreshBarStream]);
 
   useEffect(() => {
     void refreshAll();
     const timer = window.setInterval(() => {
-      void Promise.all([refreshEvents(), refreshSmc()]).catch((e) => {
+      void Promise.all([refreshEvents(), refreshSmc(), refreshBarStream()]).catch((e) => {
         setError(e instanceof Error ? e.message : "Bridge refresh failed.");
       });
     }, 15_000);
     return () => window.clearInterval(timer);
-  }, [refreshAll, refreshEvents, refreshSmc]);
+  }, [refreshAll, refreshEvents, refreshSmc, refreshBarStream]);
 
   const generateToken = async () => {
     setBusy(true);
@@ -232,17 +248,37 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
               <ExternalLink className="w-3.5 h-3.5" /> INSTALLATION
             </div>
             <ol className="space-y-1.5 text-[10px] text-[#aebdca] list-decimal pl-4">
-              <li>Choose <code className="text-[#73a8e8]">pine/ami_bias_engine.pine</code> for Donchian / TS momentum, or <code className="text-[#73a8e8]">pine/ami_smc_engine.pine</code> for SMC sweep / MSS / FVG setups.</li>
-              <li>Paste the chosen source into TradingView Pine Editor and add it to the matching chart. The SMC starting profile is XAUUSD 5m.</li>
-              <li>Paste the one-time secret into the Pine input <b>Per-user AMI webhook token</b>.</li>
-              <li>Create a TradingView alert with <b>Any alert() function call</b> and the deployed webhook URL.</li>
-              <li>Events will appear in the tape below. Keep this token private.</li>
+              <li>For continuous confirmed OHLCV streaming, use <code className="text-[#73a8e8]">pine/ami_live_bridge.pine</code>. The larger quant/SMC logic then runs inside AMI, not Pine.</li>
+              <li>For Pine-side strategy event alerts, the existing <code className="text-[#73a8e8]">ami_bias_engine.pine</code> and <code className="text-[#73a8e8]">ami_smc_engine.pine</code> remain available.</li>
+              <li>Add the Live Data Bridge to the matching TradingView chart and set its AMI canonical symbol (for example XAUUSD=X) and timeframe.</li>
+              <li>Paste the one-time secret into the input <b>Per-user AMI webhook token</b>, then create an alert using <b>Any alert() function call</b>.</li>
+              <li>Use the public HTTPS webhook URL of your deployment or secure local tunnel. Stream status and received bars appear below. Keep the token private.</li>
             </ol>
-            <div className="rounded-md border border-[#5c4a2b] bg-[#302719] p-2 text-[9px] text-[#e7c58f]">
+            <div className="rounded-md border border-[#5c4a2b] bg-[#302719] p-2 text-[9px] leading-relaxed text-[#e7c58f]">
+              The current per-user AMI bearer secret is included in the webhook JSON body for account routing. Keep the Pine input and alert private; never publish screenshots or share the configured script. TradingView advises against sending sensitive credentials in webhook bodies. Rotate the secret immediately if exposed. Certificate-verified ingress is a separate security-hardening step and is not enabled yet.
+            </div>
+            <div className="rounded-md border border-[#263746] bg-[#0a141d] p-2 text-[9px] text-[#8193a3]">
               TradingView's broker emulator is not AMI's portfolio backtester. Use AMI Lab runs for cost-aware results, split-sample robustness and canonical stop-first OHLC accounting.
             </div>
           </section>
         </div>
+
+        <section className="rounded-lg border border-[#34506a] bg-[#0d1822] p-3 space-y-2" aria-label="TradingView live bar stream">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-extrabold tracking-[0.08em] text-[#c1d3e2]">LIVE BAR STREAM · {focusSymbol} · 5m</div>
+            <span className={cn("rounded border px-1.5 py-0.5 text-[9px]", (barStream?.bars.length ?? 0) >= 1 ? "border-[#2b5c48] bg-[#123025] text-[#4bc39a]" : "border-[#5c4a2b] bg-[#302719] text-[#e7b86d]")}>
+              {(barStream?.bars.length ?? 0) >= 1 ? "BUFFERED" : "WAITING"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[9px]">
+            <div><div className="text-[#687e90]">BUFFERED BARS</div><div className="text-[12px] font-bold text-[#d5e0e9]">{barStream?.quality.bars ?? 0}</div></div>
+            <div><div className="text-[#687e90]">COVERAGE</div><div className="text-[12px] font-bold text-[#d5e0e9]">{barStream?.quality.coverage ?? "—"}</div></div>
+            <div><div className="text-[#687e90]">CHART SOURCE</div><div className="text-[12px] font-bold text-[#d5e0e9]">{barStream?.tvTicker ?? "—"}</div></div>
+            <div><div className="text-[#687e90]">LAST RECEIVED</div><div className="text-[12px] font-bold text-[#d5e0e9]">{fmtTime(barStream?.latestReceivedAt)}</div></div>
+          </div>
+          <p className="text-[9px] text-[#8193a3]">{barStream?.quality.note ?? "Waiting for the first confirmed TradingView bar. Activate an alert on the AMI Live Data Bridge indicator."}</p>
+          <p className="text-[8px] text-[#687e90]">The stream starts when the TradingView alert is activated; Pine alerts do not backfill historical candles. Select TV STREAM in the LIVE desk to analyze these bars locally.</p>
+        </section>
 
         <section className="rounded-lg border border-[#1e303d] bg-[#0d1720] p-3 space-y-2" aria-label="SMC structure snapshot">
           <div className="flex flex-wrap items-center justify-between gap-2">

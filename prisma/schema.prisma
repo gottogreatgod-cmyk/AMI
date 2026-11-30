@@ -134,6 +134,7 @@ model TradingViewEvent {
   @@unique([userId, eventKey])
   @@index([userId, receivedAt])
   @@index([userId, symbol, receivedAt])
+  @@index([userId, event, symbol, tf, barTime])
 }
 
 

@@ -59,6 +59,9 @@ export function MiniChart({
   height,
   decimals = 2,
   chartId,
+  loading = false,
+  error,
+  onRetry,
 }: {
   bars: Bar[];
   markers?: ChartMarker[];
@@ -66,6 +69,9 @@ export function MiniChart({
   height?: number | string;
   decimals?: number;
   chartId?: string;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -74,11 +80,24 @@ export function MiniChart({
   const markersRef = useRef<ReturnType<typeof createSeriesMarkers<Time>> | null>(null);
   const priceLinesRef = useRef<Array<ReturnType<ISeriesApi<"Candlestick">["createPriceLine"]>>>([]);
   const [ready, setReady] = useState(false);
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height: nextHeight } = entry.contentRect;
+      if (width > 1 && nextHeight > 1) setContainerSize({ width, height: nextHeight });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // create once
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    if (containerSize.width < 2 || containerSize.height < 2) return;
     const chart = createChart(el, {
       ...THEME,
       width: el.clientWidth,
@@ -106,7 +125,7 @@ export function MiniChart({
 
     const ro = new ResizeObserver((entries) => {
       const { width, height: h } = entries[0].target.getBoundingClientRect();
-      chart.applyOptions({ width: Math.floor(width), height: Math.floor(h) });
+      if (width > 1 && h > 1) chart.applyOptions({ width: Math.floor(width), height: Math.floor(h) });
     });
     ro.observe(el);
     // notify the data effect after the chart exists (deferred — keeps the
@@ -120,7 +139,7 @@ export function MiniChart({
       volumeRef.current = null;
       markersRef.current = null;
     };
-  }, []);
+  }, [containerSize.width, containerSize.height]);
 
   useEffect(() => {
     const candle = candleRef.current;
@@ -140,7 +159,7 @@ export function MiniChart({
     }));
     candle.setData(candleData);
     volume.setData(volumeData);
-    chartRef.current?.timeScale().fitContent();
+    if (!chartRef.current?.timeScale().getVisibleLogicalRange()) chartRef.current?.timeScale().fitContent();
 
     if (markers && markers.length > 0 && markersRef.current) {
       const sorted = [...markers].sort((a, b) => a.time - b.time);
@@ -180,11 +199,13 @@ export function MiniChart({
   return (
     <div className="relative w-full h-full min-h-[160px]" data-chart={chartId ?? "mini"}>
       <div ref={containerRef} className="absolute inset-0" />
-      {bars.length === 0 && (
+      {loading && bars.length === 0 && !error && (
         <div className="absolute inset-0 grid place-items-center text-[10px] text-[#687e90]">
           loading closed bars…
         </div>
       )}
+      {!loading && !error && bars.length === 0 && <div className="absolute inset-0 grid place-items-center text-[10px] text-[#e7b86d]">No closed bars available for this range.</div>}
+      {error && <div className="absolute inset-0 grid place-items-center p-3 text-center text-[10px] text-[#ef777d]">{error}<button className="ml-2 underline" onClick={onRetry}>Retry</button></div>}
     </div>
   );
 }

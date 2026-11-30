@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { CandlestickChart, FlaskConical, Radio, List, Webhook, Radar } from "lucide-react";
+import { INSTRUMENTS } from "@/lib/data/instruments";
 
 export type WorkstationTab = "live" | "desk" | "lab" | "analyst" | "bridge";
 
@@ -24,10 +25,10 @@ interface MarketsResponse {
 }
 
 const DEFAULT_SLOTS: ChartSlot[] = [
-  { symbol: "BTCUSDT", tf: "4h" },
-  { symbol: "NQ=F", tf: "1d" },
-  { symbol: "PAXGUSDT", tf: "1d" },
-  { symbol: "EURUSD=X", tf: "1h" },
+  { id: "chart-1", symbol: "BTCUSDT", tf: "4h" },
+  { id: "chart-2", symbol: "NQ=F", tf: "1d" },
+  { id: "chart-3", symbol: "PAXGUSDT", tf: "1d" },
+  { id: "chart-4", symbol: "EURUSD=X", tf: "1h" },
 ];
 
 const LS_KEY = "ami-workstation-v1";
@@ -56,7 +57,7 @@ export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
           const p = JSON.parse(raw) as Persisted;
           if (p.tab) setTab(p.tab);
           if (p.focusSymbol) setFocusSymbol(p.focusSymbol);
-          if (p.slots?.length) setSlots(p.slots);
+          if (p.slots?.length) setSlots(p.slots.map((slot, index) => ({ ...slot, id: slot.id ?? `chart-${index + 1}` })));
         }
       } catch {
         /* fresh start */
@@ -78,7 +79,7 @@ export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
 
   const marketRows = useMemo(() => markets.data?.markets ?? [], [markets.data]);
   const symbolOptions = useMemo(
-    () => marketRows.map((m) => ({ symbol: m.symbol, name: m.name, decimals: m.decimals })),
+    () => (marketRows.length ? marketRows : INSTRUMENTS).map((m) => ({ symbol: m.symbol, name: m.name, decimals: m.decimals })),
     [marketRows]
   );
   const focused = marketRows.find((m) => m.symbol === focusSymbol);
@@ -106,7 +107,7 @@ export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col gap-2 p-2 sm:p-2.5 max-w-[2400px] mx-auto bg-[#080d13]">
+    <div className="h-dvh min-h-dvh flex flex-col overflow-hidden gap-2 p-2 sm:p-2.5 max-w-[2400px] mx-auto bg-[#080d13]">
       <Topbar
         sessionEmail={sessionEmail}
         health={health.data}
@@ -175,7 +176,7 @@ export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
             loading={markets.loading}
           />
         </div>
-        <div className="min-h-0 flex flex-col">
+        <div className="min-h-0 min-w-0 flex flex-col overflow-hidden">
           {tab === "live" && <LivePanel focusSymbol={focusSymbol} symbols={symbolOptions} onFocus={onFocus} />}
           {tab === "desk" && (
             <DeskPanel slots={slots} onSlotsChange={setSlots} symbols={symbolOptions} focusSymbol={focusSymbol} onFocus={onFocus} />
