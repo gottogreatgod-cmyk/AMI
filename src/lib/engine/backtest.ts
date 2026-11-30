@@ -254,7 +254,7 @@ export function computeWarmup(cfg: StrategyConfig): number {
   if (cfg.entry.rsiPeriod) w = Math.max(w, cfg.entry.rsiPeriod + 2);
   if (cfg.entry.momentumLookback) w = Math.max(w, cfg.entry.momentumLookback + 1);
   if (cfg.entry.smc) {
-    w = Math.max(w, cfg.entry.smc.pivotLength * 2 + 16, cfg.entry.smc.orderBlockLookback + cfg.entry.smc.pivotLength * 2);
+    w = Math.max(w, cfg.entry.smc.pivotLength * 2 + 16, cfg.entry.smc.internalPivotLength * 2 + 4, cfg.entry.smc.orderBlockLookback + cfg.entry.smc.pivotLength * 2);
   }
   return w;
 }
