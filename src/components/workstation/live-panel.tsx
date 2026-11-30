@@ -177,10 +177,14 @@ export function LivePanel({
     () => (analysis?.setups ?? []).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 8),
     [analysis?.setups]
   );
-  const candidates = activeSetups.length ? activeSetups : recentSetups;
+  // Only active plans appear in the waiting queue. If none are active, the
+  // detail pane may still show the latest closed setup for audit context.
+  const candidates = activeSetups;
   const selectedSetup =
-    candidates.find((item) => item.id === selectedSetupId) ??
-    candidates[0] ??
+    activeSetups.find((item) => item.id === selectedSetupId) ??
+    recentSetups.find((item) => item.id === selectedSetupId) ??
+    activeSetups[0] ??
+    recentSetups[0] ??
     null;
 
   const chartMarkers = useMemo<ChartMarker[]>(() => {
@@ -203,7 +207,7 @@ export function LivePanel({
 
   const chartLevels = useMemo<ChartPriceLevel[]>(() => {
     const levels: ChartPriceLevel[] = [];
-    if (selectedSetup) {
+    if (selectedSetup && ["WAITING", "TRIGGERED", "OPEN"].includes(selectedSetup.status)) {
       levels.push(
         { id: "zone-high", price: selectedSetup.fvgTop, title: "FVG HIGH", color: "#e7b86d", lineStyle: 2 },
         { id: "zone-low", price: selectedSetup.fvgBottom, title: "FVG LOW", color: "#e7b86d", lineStyle: 2 },
@@ -229,8 +233,9 @@ export function LivePanel({
     : [];
   const quoteInsideZone = !!selectedSetup && quote != null &&
     quote >= selectedSetup.fvgBottom && quote <= selectedSetup.fvgTop;
-  const targetR = selectedSetup
-    ? Math.abs(selectedSetup.targetPrice - selectedSetup.entryPrice) / Math.max(Math.abs(selectedSetup.entryPrice - selectedSetup.stopPrice), 1e-12)
+  const planEntry = selectedSetup?.actualEntry ?? selectedSetup?.entryPrice ?? null;
+  const targetR = selectedSetup && planEntry != null
+    ? Math.abs(selectedSetup.targetPrice - planEntry) / Math.max(Math.abs(planEntry - selectedSetup.stopPrice), 1e-12)
     : null;
   const trend = analysis?.structure.trend ?? 0;
   const internalTrend = analysis?.structure.internalTrend ?? 0;
