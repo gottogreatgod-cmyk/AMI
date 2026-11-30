@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, badRequest, serverError } from "@/lib/api";
+import { getInstrument } from "@/lib/data/instruments";
+import { TIMEFRAMES, type Timeframe } from "@/lib/engine/types";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +62,9 @@ export async function POST(req: NextRequest) {
     if (!symbol || !tf || price == null || price <= 0) {
       return badRequest("symbol, timeframe and positive numeric price are required");
     }
+    if (event === "BAR_CLOSE" && (!getInstrument(symbol) || !TIMEFRAMES.includes(tf as Timeframe))) {
+      return badRequest("BAR_CLOSE requires a registered AMI symbol and supported timeframe");
+    }
 
     const barTime = finite(body.barTime);
     const setupId = boundedString(body.setupId, 100) || null;
@@ -85,7 +90,8 @@ export async function POST(req: NextRequest) {
       if (
         openTime == null || closeTime == null || open == null || high == null ||
         low == null || close == null || volume == null ||
-        openTime <= 0 || closeTime < openTime || low <= 0 || volume < 0 ||
+        openTime <= 0 || closeTime <= openTime || !Number.isInteger(openTime) ||
+        !Number.isInteger(closeTime) || low <= 0 || volume < 0 ||
         high < Math.max(open, close, low) || low > Math.min(open, close, high) ||
         Math.abs(price - close) > Math.max(1e-8, Math.abs(close) * 1e-9) ||
         (barTime != null && Math.abs(barTime - closeTime) > 1_000)

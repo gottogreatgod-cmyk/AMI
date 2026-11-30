@@ -111,7 +111,7 @@ export async function getTradingViewBars(
     ? Math.max(0, (last.ct - first.t) / 86_400_000)
     : 0;
   const coverage: DataQuality["coverage"] =
-    bars.length >= 500 ? "FULL" : bars.length >= 50 ? "PARTIAL" : "INSUFFICIENT";
+    bars.length >= 50 ? "PARTIAL" : "INSUFFICIENT";
   const quality: DataQuality = {
     provider: "tradingview-webhook",
     providerSymbol: tvTicker ?? "TradingView chart",

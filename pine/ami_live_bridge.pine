@@ -18,7 +18,7 @@ showStatus = input.bool(true, "Show adapter status", group=groupConnection)
 
 f_tf_label() =>
     string result = ""
-    if timeframe.isintraday
+    if timeframe.isintraday and not timeframe.isseconds
         int minutes = timeframe.multiplier
         result := minutes == 60 ? "1h" :
              minutes == 180 ? "3h" :

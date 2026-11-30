@@ -264,7 +264,7 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
           <div className="flex items-center justify-between gap-2">
             <div className="text-[10px] font-extrabold tracking-[0.08em] text-[#c1d3e2]">LIVE BAR STREAM · {focusSymbol} · 5m</div>
             <span className={cn("rounded border px-1.5 py-0.5 text-[9px]", (barStream?.bars.length ?? 0) >= 1 ? "border-[#2b5c48] bg-[#123025] text-[#4bc39a]" : "border-[#5c4a2b] bg-[#302719] text-[#e7b86d]")}>
-              {(barStream?.bars.length ?? 0) >= 1 ? "RECEIVING" : "WAITING"}
+              {(barStream?.bars.length ?? 0) >= 1 ? "BUFFERED" : "WAITING"}
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[9px]">
