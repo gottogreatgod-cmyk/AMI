@@ -76,10 +76,12 @@ export async function persistSmcTrace(args: {
       const currentSetup = args.setups.find((setup) => setup.id === evaluation.id);
       const previous = evaluationMap.get(key);
       if (previous) {
-        previous.lifecycleStatus = currentSetup?.status ?? "REJECTED";
-        previous.actualEntry = currentSetup?.actualEntry ?? null;
-        previous.resultR = currentSetup?.resultR ?? null;
-        previous.lastUpdatedAt = Date.now();
+        if (currentSetup) {
+          previous.lifecycleStatus = currentSetup.status;
+          previous.actualEntry = currentSetup.actualEntry;
+          previous.resultR = currentSetup.resultR;
+          previous.lastUpdatedAt = Date.now();
+        }
       } else {
         evaluationMap.set(key, {
           ...evaluation,
@@ -87,7 +89,7 @@ export async function persistSmcTrace(args: {
           configVersion: args.settingsVersion,
           engineVersion: args.engineVersion,
           settingsSnapshot: args.settings,
-          lifecycleStatus: currentSetup?.status ?? "REJECTED",
+          lifecycleStatus: currentSetup?.status ?? evaluation.status,
           actualEntry: currentSetup?.actualEntry ?? null,
           resultR: currentSetup?.resultR ?? null,
           recordedAt: Date.now(),
