@@ -342,7 +342,6 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
               events.push({ type: "ORDER_BLOCK", direction, index: i, time: bar.t, price: (ob.top + ob.bottom) / 2, setupId: id });
             }
             events.push({ type: "SETUP_CREATED", direction, index: i, time: bar.t, price: entry, setupId: id });
-            if (setups.length > cfg.maxSetups) setups.shift();
           }
         }
         sweep = null;
