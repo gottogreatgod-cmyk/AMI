@@ -19,7 +19,7 @@ strategy("AMI Bias Engine", shorttitle = "AMI", overlay = true,
 
 // ───────────────────────────── Inputs ─────────────────────────────
 grpP = "Preset (overrides the fields below unless Custom)"
-preset = input.string("Donchian 1D trail (3×)", "Preset",
+preset = input.string("Custom", "Preset",
      options = ["Donchian 1D trail (3×)", "4H Donchian trend rider", "TS momentum + trail", "Custom"], group = grpP,
      tooltip = "Donchian 1D requires a 1D chart. The 4H trend rider requires a 4H chart. Select Custom to define other chart timeframes.")
 
