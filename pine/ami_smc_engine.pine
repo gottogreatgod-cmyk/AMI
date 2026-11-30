@@ -276,6 +276,8 @@ if barstate.isconfirmed
             line eqLine = line.new(x1=lastExternalHighBar, y1=lastExternalHigh, x2=pivotBar, y2=equalLevel,
                  xloc=xloc.bar_index, extend=extend.right, color=color.new(color.red, 20), style=line.style_dashed, width=1)
             array.push(equalLiquidityLines, eqLine)
+            if array.size(equalLiquidityLines) > 40
+                line.delete(array.shift(equalLiquidityLines))
             f_emit("EQUAL_HIGHS", "eqh-" + str.tostring(pivotBar), -1, equalLevel, na, "{\"toleranceAtr\":" + str.tostring(equalToleranceAtr) + "}")
         lastExternalHigh := externalHighPivot
         lastExternalHighBar := pivotBar
@@ -289,6 +291,8 @@ if barstate.isconfirmed
             line eqLine = line.new(x1=lastExternalLowBar, y1=lastExternalLow, x2=pivotBar, y2=equalLevel,
                  xloc=xloc.bar_index, extend=extend.right, color=color.new(color.green, 20), style=line.style_dashed, width=1)
             array.push(equalLiquidityLines, eqLine)
+            if array.size(equalLiquidityLines) > 40
+                line.delete(array.shift(equalLiquidityLines))
             f_emit("EQUAL_LOWS", "eql-" + str.tostring(pivotBar), 1, equalLevel, na, "{\"toleranceAtr\":" + str.tostring(equalToleranceAtr) + "}")
         lastExternalLow := externalLowPivot
         lastExternalLowBar := pivotBar
@@ -573,6 +577,7 @@ else if entryZoneTouched and not retestAlertSent
 // Detect the broker emulator's limit fill and anchor the target to the actual fill.
 bool positionJustOpened = strategy.position_size != 0 and strategy.position_size[1] == 0
 if positionJustOpened
+    positionOpenedBar := bar_index
     setupState := strategy.position_size > 0 ? 2 : -2
     activeDirection := strategy.position_size > 0 ? 1 : -1
     activeEntry := strategy.position_avg_price
@@ -582,7 +587,7 @@ if positionJustOpened
          "{\"target\":" + str.tostring(activeTarget) + ",\"quantity\":" + str.tostring(math.abs(strategy.position_size)) + "}")
 
 if strategy.position_size != 0 and not na(activeStop) and not na(activeTarget)
-    if maxHoldingBars > 0 and not na(setupCreatedBar) and bar_index - setupCreatedBar >= maxHoldingBars
+    if maxHoldingBars > 0 and not na(positionOpenedBar) and bar_index - positionOpenedBar >= maxHoldingBars
         strategy.close(strategy.position_size > 0 ? "SMC-L" : "SMC-S", comment="time exit")
     strategy.exit(strategy.position_size > 0 ? "SMC-L-X" : "SMC-S-X",
          from_entry=strategy.position_size > 0 ? "SMC-L" : "SMC-S",
@@ -610,6 +615,7 @@ if closedTradeAvailable
     activeTarget := na
     activeSetupId := ""
     setupCreatedBar := na
+    positionOpenedBar := na
     retestAlertSent := false
 
 // ─────────────────────────────────────────────────────────────────────────────
