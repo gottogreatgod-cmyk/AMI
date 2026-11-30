@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const EVENTS = new Set([
   "SIGNAL", "ENTRY", "EXIT", "EXIT_SIGNAL", "BIAS",
-  "SWEEP", "BOS", "CHOCH", "MSS", "FVG", "ORDER_BLOCK",
+  "SWEEP", "EQUAL_HIGHS", "EQUAL_LOWS", "BOS", "CHOCH", "MSS", "FVG", "ORDER_BLOCK",
   "SETUP_CREATED", "SETUP_TRIGGERED", "TARGET_HIT", "STOP_HIT",
   "SETUP_EXPIRED", "SETUP_INVALIDATED",
 ]);
