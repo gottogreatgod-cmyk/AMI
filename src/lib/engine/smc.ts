@@ -8,6 +8,18 @@ import { atr as atrSeries } from "./indicators";
 
 export type SmcDirection = "bullish" | "bearish";
 export type SmcSetupStatus = "WAITING" | "TRIGGERED" | "OPEN" | "TARGET_HIT" | "STOP_HIT" | "INVALIDATED" | "EXPIRED";
+export type SmcConfluenceMode = "required" | "supporting" | "observe";
+
+export interface SmcConfluenceEvidence {
+  key: string;
+  label: string;
+  mode: "core" | SmcConfluenceMode;
+  state: "passed" | "failed" | "unavailable";
+  value?: number | string | null;
+  detail: string;
+}
+
+export const SMC_ENGINE_VERSION = "smc-v2";
 
 export interface SmcConfig {
   pivotLength: number;
@@ -19,6 +31,9 @@ export interface SmcConfig {
   orderBlockLookback: number;
   requireOrderBlockOverlap: boolean;
   requirePremiumDiscount: boolean;
+  orderBlockMode: SmcConfluenceMode;
+  premiumDiscountMode: SmcConfluenceMode;
+  sessionMode: SmcConfluenceMode;
   stopBufferAtr: number;
   targetR: number;
   maxHoldingBars: number;
@@ -30,6 +45,7 @@ export const DEFAULT_SMC_CONFIG: SmcConfig = {
   pivotLength: 3, internalPivotLength: 2, equalLiquidityToleranceAtr: 0.1,
   maxBarsAfterSweep: 20, minDisplacementAtr: 0.8, minFvgAtr: 0.05,
   orderBlockLookback: 12, requireOrderBlockOverlap: false, requirePremiumDiscount: false,
+  orderBlockMode: "supporting", premiumDiscountMode: "supporting", sessionMode: "observe",
   stopBufferAtr: 0.1, targetR: 2, maxHoldingBars: 120, maxSetups: 12, sessionFilter: "any",
 };
 
@@ -49,7 +65,7 @@ export interface SmcLiquidityPool {
   swept: boolean;
 }
 export interface SmcEvent {
-  type: "SWEEP" | "EQUAL_HIGHS" | "EQUAL_LOWS" | "BOS" | "CHOCH" | "MSS" | "FVG" | "ORDER_BLOCK" | "SETUP_CREATED" |
+  type: "SWEEP" | "EQUAL_HIGHS" | "EQUAL_LOWS" | "SWING_HH" | "SWING_LH" | "SWING_HL" | "SWING_LL" | "BOS" | "CHOCH" | "MSS" | "FVG" | "ORDER_BLOCK" | "SETUP_REJECTED" | "SETUP_CREATED" |
     "SETUP_TRIGGERED" | "TARGET_HIT" | "STOP_HIT" | "SETUP_EXPIRED" | "SETUP_INVALIDATED";
   direction: SmcDirection | null; index: number; time: number; price: number;
   setupId?: string; detail?: string; scope?: "internal" | "external";
@@ -59,6 +75,7 @@ export interface SmcSetup {
   createdIndex: number; createdAt: number; sweepIndex: number; sweepPrice: number;
   fvgTop: number; fvgBottom: number; entryPrice: number; stopPrice: number; targetPrice: number;
   orderBlockTop: number | null; orderBlockBottom: number | null;
+  confluenceTrace: SmcConfluenceEvidence[];
   triggerIndex: number | null; entryIndex: number | null; entryAt: number | null; actualEntry: number | null;
   exitIndex: number | null; exitAt: number | null; exitPrice: number | null;
   resultR: number | null; exitReason: "TARGET" | "STOP" | "EXPIRED" | "INVALIDATED" | null;
@@ -68,6 +85,20 @@ export interface SmcMetrics {
   expired: number; invalidated: number; winRate: number; profitFactor: number;
   expectancyR: number; averageWinR: number; averageLossR: number;
 }
+export interface SmcEvaluation {
+  id: string;
+  direction: SmcDirection;
+  status: "QUALIFIED" | "REJECTED";
+  createdAt: number;
+  createdIndex: number;
+  entryPrice: number;
+  stopPrice: number;
+  targetPrice: number;
+  atr: number;
+  bar: { time: number; open: number; high: number; low: number; close: number; volume: number };
+  confluenceTrace: SmcConfluenceEvidence[];
+}
+
 export interface SmcResult {
   symbol: string; timeframe: string; asOf: number | null;
   structure: {
@@ -78,7 +109,7 @@ export interface SmcResult {
   };
   recentSweep: SmcEvent | null; liquidityPools: SmcLiquidityPool[];
   activeFvgs: SmcZone[]; activeOrderBlocks: SmcZone[];
-  setups: SmcSetup[]; events: SmcEvent[]; metrics: SmcMetrics;
+  setups: SmcSetup[]; evaluations: SmcEvaluation[]; events: SmcEvent[]; metrics: SmcMetrics;
   signals: Array<0 | 1 | -1>; stopPrices: Array<number | null>;
 }
 interface PendingSweep {
@@ -146,6 +177,7 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
   const stopPrices: Array<number | null> = new Array(n).fill(null);
   const atr = atrSeries(bars, 14);
   const setups: SmcSetup[] = [];
+  const evaluations: SmcEvaluation[] = [];
   const fvgs: SmcZone[] = [];
   const orderBlocks: SmcZone[] = [];
   const liquidityPools: SmcLiquidityPool[] = [];
@@ -176,6 +208,18 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
           });
           events.push({ type: "EQUAL_HIGHS", direction: "bearish", index: i, time: bar.t, price: poolPrice, detail: "confirmed equal-high buy-side liquidity" });
         }
+        if (high) {
+          const label = nextHigh.price > high.price ? "SWING_HH" : "SWING_LH";
+          events.push({
+            type: label,
+            direction: label === "SWING_HH" ? "bullish" : "bearish",
+            index: i,
+            time: bar.t,
+            price: nextHigh.price,
+            detail: "confirmed external " + (label === "SWING_HH" ? "higher high" : "lower high") + " pivot",
+            scope: "external",
+          });
+        }
         high = nextHigh;
       }
       if (pivotLow(bars, p, cfg.pivotLength)) {
@@ -189,6 +233,18 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
             formedIndex: i, formedAt: bar.t, swept: false,
           });
           events.push({ type: "EQUAL_LOWS", direction: "bullish", index: i, time: bar.t, price: poolPrice, detail: "confirmed equal-low sell-side liquidity" });
+        }
+        if (low) {
+          const label = nextLow.price > low.price ? "SWING_HL" : "SWING_LL";
+          events.push({
+            type: label,
+            direction: label === "SWING_HL" ? "bullish" : "bearish",
+            index: i,
+            time: bar.t,
+            price: nextLow.price,
+            detail: "confirmed external " + (label === "SWING_HL" ? "higher low" : "lower low") + " pivot",
+            scope: "external",
+          });
         }
         low = nextLow;
       }
@@ -313,7 +369,7 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
     }
 
     // MSS: sweep -> opposite swing break -> displacement -> 3-candle FVG.
-    if (sweep && i > sweep.index && i >= 2 && !Number.isNaN(a) && sessionAllowed(bar.t, cfg.sessionFilter)) {
+    if (sweep && i > sweep.index && i >= 2 && !Number.isNaN(a)) {
       const bull = sweep.direction === "bullish";
       const structureBreak = bull ? upBreak : downBreak;
       const body = Math.abs(bar.c - bar.o), range = Math.max(bar.h - bar.l, 1e-12);
@@ -325,22 +381,61 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
         const direction: SmcDirection = bull ? "bullish" : "bearish";
         const ob = findOrderBlock(bars, i, direction, cfg.orderBlockLookback);
         const intersects = !!ob && overlaps(top, bottom, ob.top, ob.bottom);
-        const zoneTop = cfg.requireOrderBlockOverlap && ob ? Math.min(top, ob.top) : top;
-        const zoneBottom = cfg.requireOrderBlockOverlap && ob ? Math.max(bottom, ob.bottom) : bottom;
+        const obMode: SmcConfluenceMode = cfg.requireOrderBlockOverlap ? "required" : cfg.orderBlockMode;
+        const premiumMode: SmcConfluenceMode = cfg.requirePremiumDiscount ? "required" : cfg.premiumDiscountMode;
+        const sessionPass = sessionAllowed(bar.t, cfg.sessionFilter);
+        const zoneTop = obMode === "required" && intersects && ob ? Math.min(top, ob.top) : top;
+        const zoneBottom = obMode === "required" && intersects && ob ? Math.max(bottom, ob.bottom) : bottom;
         const eq = high && low ? (high.price + low.price) / 2 : null;
         const midpoint = (zoneTop + zoneBottom) / 2;
-        const correctHalf = eq == null || (bull ? midpoint <= eq : midpoint >= eq);
-        if ((!cfg.requireOrderBlockOverlap || intersects) && (!cfg.requirePremiumDiscount || correctHalf)) {
-          const stop = bull ? sweep.extreme - a * cfg.stopBufferAtr : sweep.extreme + a * cfg.stopBufferAtr;
-          const entry = midpoint, risk = Math.abs(entry - stop);
-          if (risk > 0 && Number.isFinite(risk)) {
-            const id = "smc-" + String(bar.t) + "-" + String(sequence++);
+        const correctHalf = eq != null && (bull ? midpoint <= eq : midpoint >= eq);
+        const stop = bull ? sweep.extreme - a * cfg.stopBufferAtr : sweep.extreme + a * cfg.stopBufferAtr;
+        const entry = midpoint;
+        const risk = Math.abs(entry - stop);
+        const id = "smc-" + String(bar.t) + "-" + String(sequence++);
+        const trace: SmcConfluenceEvidence[] = [
+          { key: "liquidity-sweep", label: "Liquidity sweep", mode: "core", state: "passed", value: sweep.level, detail: "Confirmed " + (bull ? "sell-side" : "buy-side") + " liquidity raid and reclaim." },
+          { key: "market-structure-shift", label: "Opposite structure break / MSS", mode: "core", state: "passed", value: bull ? high?.price ?? bar.c : low?.price ?? bar.c, detail: "Confirmed opposite external structure break after the sweep." },
+          { key: "displacement", label: "Displacement", mode: "core", state: "passed", value: body / a, detail: "Directional candle body measured in ATR; threshold " + cfg.minDisplacementAtr.toFixed(2) + " ATR." },
+          { key: "fair-value-gap", label: "Fair Value Gap", mode: "core", state: "passed", value: gap / a, detail: "Three-candle imbalance measured in ATR; threshold " + cfg.minFvgAtr.toFixed(2) + " ATR." },
+          { key: "order-block-overlap", label: "Order Block overlap", mode: obMode, state: intersects ? "passed" : ob ? "failed" : "unavailable", value: ob ? (intersects ? "overlap" : "no overlap") : "no OB", detail: ob ? (intersects ? "The detected Order Block intersects the displacement FVG." : "An Order Block was detected, but it does not overlap the FVG.") : "No qualifying opposing-candle Order Block was found in the configured lookback." },
+          { key: "premium-discount", label: "Premium / Discount", mode: premiumMode, state: eq == null ? "unavailable" : correctHalf ? "passed" : "failed", value: eq, detail: eq == null ? "A complete external dealing range is not available." : correctHalf ? "Entry midpoint is in the directionally preferred half of the dealing range." : "Entry midpoint is in the opposite half of the dealing range." },
+          { key: "session", label: "Trading session", mode: cfg.sessionMode, state: sessionPass ? "passed" : "failed", value: cfg.sessionFilter, detail: cfg.sessionFilter === "any" ? "No session restriction is configured." : sessionPass ? "Candidate formed inside the configured UTC session." : "Candidate formed outside the configured UTC session." },
+        ];
+        const failedRequired = trace.filter((item) => item.mode === "required" && item.state !== "passed");
+        if (risk > 0 && Number.isFinite(risk)) {
+          const target = entry + (bull ? 1 : -1) * risk * cfg.targetR;
+          evaluations.push({
+            id,
+            direction,
+            status: failedRequired.length > 0 ? "REJECTED" : "QUALIFIED",
+            createdAt: bar.t,
+            createdIndex: i,
+            entryPrice: entry,
+            stopPrice: stop,
+            targetPrice: target,
+            atr: a,
+            bar: { time: bar.t, open: bar.o, high: bar.h, low: bar.l, close: bar.c, volume: bar.v },
+            confluenceTrace: trace,
+          });
+          if (failedRequired.length > 0) {
+            events.push({
+              type: "SETUP_REJECTED",
+              direction,
+              index: i,
+              time: bar.t,
+              price: entry,
+              setupId: id,
+              detail: "Required confluence failed: " + failedRequired.map((item) => item.label).join(", "),
+            });
+          } else {
             const setup: SmcSetup = {
               id, direction, status: "WAITING", createdIndex: i, createdAt: bar.t,
               sweepIndex: sweep.index, sweepPrice: sweep.extreme,
               fvgTop: zoneTop, fvgBottom: zoneBottom, entryPrice: entry, stopPrice: stop,
-              targetPrice: entry + (bull ? 1 : -1) * risk * cfg.targetR,
+              targetPrice: target,
               orderBlockTop: ob?.top ?? null, orderBlockBottom: ob?.bottom ?? null,
+              confluenceTrace: trace,
               triggerIndex: null, entryIndex: null, entryAt: null, actualEntry: null,
               exitIndex: null, exitAt: null, exitPrice: null, resultR: null, exitReason: null,
             };
@@ -388,7 +483,7 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
     liquidityPools: liquidityPools.slice(-20),
     activeFvgs: fvgs.filter((z) => !z.mitigated && !z.invalidated).slice(-20),
     activeOrderBlocks: orderBlocks.filter((z) => !z.invalidated && !z.mitigated).slice(-20),
-    setups: setups.slice(-cfg.maxSetups), events: events.slice(-300), metrics: buildMetrics(setups),
+    setups: setups.slice(-cfg.maxSetups), evaluations, events: events.slice(-300), metrics: buildMetrics(setups),
     signals, stopPrices,
   };
 }

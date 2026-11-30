@@ -26,6 +26,8 @@ model User {
   campaigns    Campaign[]
   tradingViewConnection TradingViewConnection?
   tradingViewEvents TradingViewEvent[]
+  workspaceSettings UserWorkspaceSettings?
+  smcTraceLedgers SmcTraceLedger[]
 }
 
 model Strategy {
@@ -132,4 +134,32 @@ model TradingViewEvent {
   @@unique([userId, eventKey])
   @@index([userId, receivedAt])
   @@index([userId, symbol, receivedAt])
+}
+
+
+model UserWorkspaceSettings {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  config    String
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SmcTraceLedger {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  symbol        String
+  timeframe     String
+  schemaVersion Int      @default(1)
+  engineVersion String
+  events        String
+  evaluations   String
+  createdAt     DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, symbol, timeframe])
+  @@index([userId, updatedAt])
 }
