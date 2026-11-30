@@ -232,8 +232,8 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
               <ExternalLink className="w-3.5 h-3.5" /> INSTALLATION
             </div>
             <ol className="space-y-1.5 text-[10px] text-[#aebdca] list-decimal pl-4">
-              <li>Open <code className="text-[#73a8e8]">pine/ami_smc_engine.pine</code> in the repository and paste it into TradingView Pine Editor.</li>
-              <li>Add the strategy to your target XAUUSD 5m chart.</li>
+              <li>Choose <code className="text-[#73a8e8]">pine/ami_bias_engine.pine</code> for Donchian / TS momentum, or <code className="text-[#73a8e8]">pine/ami_smc_engine.pine</code> for SMC sweep / MSS / FVG setups.</li>
+              <li>Paste the chosen source into TradingView Pine Editor and add it to the matching chart. The SMC starting profile is XAUUSD 5m.</li>
               <li>Paste the one-time secret into the Pine input <b>Per-user AMI webhook token</b>.</li>
               <li>Create a TradingView alert with <b>Any alert() function call</b> and the deployed webhook URL.</li>
               <li>Events will appear in the tape below. Keep this token private.</li>
