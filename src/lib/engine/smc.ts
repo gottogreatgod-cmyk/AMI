@@ -154,8 +154,9 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
       if (z.direction === "bullish" ? bar.c < z.bottom : bar.c > z.top) z.invalidated = true;
     }
     for (const z of orderBlocks) {
-      if (z.invalidated || i <= z.formedIndex) continue;
+      if (z.invalidated || z.mitigated || i <= z.formedIndex) continue;
       if (bar.l <= z.top && bar.h >= z.bottom) z.touched = true;
+      if (z.direction === "bullish" ? bar.l <= z.bottom : bar.h >= z.top) z.mitigated = true;
       if (z.direction === "bullish" ? bar.c < z.bottom : bar.c > z.top) z.invalidated = true;
     }
 
