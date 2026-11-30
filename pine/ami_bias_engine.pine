@@ -85,35 +85,6 @@ if preset == "4H Donchian trend rider" and timeframe.in_seconds() != 4 * 60 * 60
 if timeframe.in_seconds(htfTf) <= timeframe.in_seconds() and htfType != "Off"
     runtime.error("Bias timeframe (" + htfTf + ") must be higher than the chart timeframe. Pick a lower chart timeframe or a higher bias timeframe.")
 
-// ───────────────────────────── Webhook helpers ─────────────────────────────
-f_tf_label() =>
-    string tfOut = timeframe.period
-    if timeframe.isintraday
-        int minutes = timeframe.multiplier
-        tfOut := minutes == 60 ? "1h" : minutes == 180 ? "3h" : minutes == 240 ? "4h" : str.tostring(minutes) + "m"
-    else if timeframe.isdaily
-        tfOut := str.tostring(timeframe.multiplier) + "d"
-    else if timeframe.isweekly
-        tfOut := str.tostring(timeframe.multiplier) + "w"
-    else if timeframe.ismonthly
-        tfOut := str.tostring(timeframe.multiplier) + "M"
-    tfOut
-
-f_json(string _event, int _dir, float _px, float _stop, string _extra) =>
-    string symbolOut = amiSymbol == "" ? syminfo.ticker : amiSymbol
-    "{\"v\":1,\"token\":\"" + hookToken + "\",\"event\":\"" + _event +
-     "\",\"eventKey\":\"" + symbolOut + ":" + f_tf_label() + ":" + str.tostring(time_close) + ":" + _event + ":" + str.tostring(_dir) +
-     "\",\"symbol\":\"" + symbolOut + "\",\"tvTicker\":\"" + syminfo.tickerid +
-     "\",\"tf\":\"" + f_tf_label() + "\",\"preset\":\"" + preset +
-     "\",\"dir\":" + str.tostring(_dir) + ",\"price\":" + str.tostring(_px) +
-     ",\"stop\":" + (na(_stop) ? "null" : str.tostring(_stop)) +
-     ",\"htfBias\":" + str.tostring(htfBias) + ",\"atr\":" + str.tostring(atrV) +
-     ",\"barTime\":" + str.tostring(time_close) + _extra + "}"
-
-f_send(string payload) =>
-    if sendWebhook and str.length(hookToken) == 64
-        alert(payload, alert.freq_once_per_bar_close)
-
 // ───────────────────────────── HTF bias (non-repainting) ─────────────────────────────
 f_bias(string _type, int _fast, int _slow) =>
     float ef  = ta.ema(close, _fast)
@@ -155,6 +126,35 @@ int sig = allowL and rawL ? 1 : allowS and rawS ? -1 : 0
 bool longSig  = sig == 1 and gateLong
 bool shortSig = sig == -1 and gateShort
 
+// ───────────────────────────── Webhook helpers ─────────────────────────────
+f_tf_label() =>
+    string tfOut = timeframe.period
+    if timeframe.isintraday
+        int minutes = timeframe.multiplier
+        tfOut := minutes == 60 ? "1h" : minutes == 180 ? "3h" : minutes == 240 ? "4h" : str.tostring(minutes) + "m"
+    else if timeframe.isdaily
+        tfOut := str.tostring(timeframe.multiplier) + "d"
+    else if timeframe.isweekly
+        tfOut := str.tostring(timeframe.multiplier) + "w"
+    else if timeframe.ismonthly
+        tfOut := str.tostring(timeframe.multiplier) + "M"
+    tfOut
+
+f_json(string _event, int _dir, float _px, float _stop, string _extra) =>
+    string symbolOut = amiSymbol == "" ? syminfo.ticker : amiSymbol
+    "{\"v\":1,\"token\":\"" + hookToken + "\",\"event\":\"" + _event +
+     "\",\"eventKey\":\"" + symbolOut + ":" + f_tf_label() + ":" + str.tostring(time_close) + ":" + _event + ":" + str.tostring(_dir) +
+     "\",\"symbol\":\"" + symbolOut + "\",\"tvTicker\":\"" + syminfo.tickerid +
+     "\",\"tf\":\"" + f_tf_label() + "\",\"preset\":\"" + preset +
+     "\",\"dir\":" + str.tostring(_dir) + ",\"price\":" + str.tostring(_px) +
+     ",\"stop\":" + (na(_stop) ? "null" : str.tostring(_stop)) +
+     ",\"htfBias\":" + str.tostring(htfBias) + ",\"atr\":" + str.tostring(atrV) +
+     ",\"barTime\":" + str.tostring(time_close) + _extra + "}"
+
+f_send(string payload) =>
+    if sendWebhook and str.length(hookToken) == 64
+        alert(payload, alert.freq_once_per_bar_close)
+
 // ───────────────────────────── Position engine ─────────────────────────────
 var float stopDistQ  = na
 var float stopPx     = na
@@ -163,8 +163,6 @@ var float riskPerU   = na
 var int   lastDir    = 0
 
 int posDir = strategy.position_size > 0 ? 1 : strategy.position_size < 0 ? -1 : 0
-string symOut = amiSymbol == "" ? syminfo.ticker : amiSymbol
-
 // Detect fills that happened at this bar's open (orders from the previous close).
 if posDir != 0 and lastDir != posDir
     entryPx  := strategy.position_avg_price
