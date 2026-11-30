@@ -20,6 +20,41 @@ The canonical portfolio backtester in `src/lib/engine/backtest.ts` remains the s
 
 The strategy registry adds `smc-xauusd-5m-sweep-mss-fvg` as a conservative starting profile. It uses 5m XAUUSD, a 1h EMA(20/50) gate, 0.5% base risk, a structural sweep-extreme stop with an ATR buffer, and a 2R target. It is a test configuration, not a claim that the rules have an edge.
 
+## Unified live opportunity desk
+
+The workstation now opens on the **LIVE** tab. It is the decision surface over the existing market feed and deterministic AMI engines; it does not replace the canonical backtester or create broker orders.
+
+The Live desk reads these authenticated endpoints:
+
+| Endpoint | Role |
+|---|---|
+| `GET /api/candles` | Closed OHLCV bars for the selected symbol/timeframe |
+| `GET /api/smc` | Confirmed structure, liquidity, FVG/OB zones, and setup lifecycle |
+| `GET /api/signals` | Current states from the user's saved AMI quant strategies |
+| `GET /api/markets` | Provider quote snapshots and cross-market context |
+
+The chart can show confirmed external swing high/low, equilibrium, unswept equal-high/equal-low pools, sweep/MSS/BOS/CHoCH/retest markers, and the selected setup's FVG boundaries, planned midpoint, structural invalidation and target. The **WAITING ROOM** contains only active `WAITING`, `TRIGGERED` and simulated `OPEN` setups. Closed, invalidated and expired plans remain available in the detail view for audit context; they are not presented as opportunities awaiting entry.
+
+### Entry-plan semantics
+
+- **WAITING:** AMI has confirmed the sweep → opposite structure break → displacement → FVG sequence. The planned entry is the selected zone midpoint. The sweep-extreme stop is the structural invalidation level; the target is derived from the configured R multiple.
+- **Quote inside zone:** this is proximity information only. A live/provider quote touching the FVG does not trigger an entry.
+- **TRIGGERED:** the scanner observed a completed candle retesting the midpoint. The canonical model fill is the following candle open.
+- **MODEL OPEN:** this is the historical OHLC lifecycle simulation, not a brokerage position or a live account position.
+- **INVALIDATED / EXPIRED / TARGET / STOP:** terminal lifecycle outcomes remain in the history, not the active waiting queue.
+
+The chart's price lines are visual references to the selected plan. Quant strategy states are shown as independent directional votes and HTF gate states; the UI does not turn them into an undocumented composite probability or score.
+
+### Inter-market backdrop
+
+The Live desk includes NQ continuous futures (`NQ=F`), VIX (`^VIX`) and Gold continuous futures (`GC=F`) price/change snapshots as context. These are not entry triggers and are not treated as interchangeable instruments. In particular, AMI does not hard-code a permanent inverse VIX/Nasdaq relationship: compare each instrument's own structure, levels, volatility and acceptance/rejection behaviour.
+
+### Refresh and data freshness
+
+The workstation requests the SMC, candles, saved signals and market snapshots on a 30-second client polling interval. The markets endpoint itself caches snapshots for 30 seconds. This is periodic polling, **not a websocket tick feed**. Provider quotes may be delayed or stale, and are not executable broker prices. The scanner and setup confirmation are based on closed bars, and each panel displays the source/coverage and analysis timestamp where available. A quote entering a zone must never be confused with a confirmed closed-bar retest.
+
+The existing **DESK**, **LAB**, **ANALYST** and **BRIDGE** tabs remain available. The Bridge tab is wired into the main workstation and continues to hold TradingView token management and inbound event history. TradingView remains an outbound signal/event companion; AMI's local engine is authoritative for AMI-side analysis.
+
 ## Scanner definitions
 
 - **Swing points:** a pivot is published only after the configured number of right-hand bars have closed. The original pivot bar is retained for drawing, but the pivot is not actionable before confirmation.
