@@ -370,6 +370,7 @@ var int activeDirection = 0
 var float activeEntry = na
 var float activeStop = na
 var float activeTarget = na
+var float activeQuantity = na
 var string activeSetupId = ""
 var bool retestAlertSent = false
 var int lastClosedTrades = 0
@@ -539,14 +540,8 @@ if (bullishMss or bearishMss) and setupState == 0 and sessionOk
         float pointValue = math.max(syminfo.pointvalue, 0.000001)
         float qtyRisk = strategy.equity * (riskPct / 100) / (initialRisk * pointValue)
         float qtyCap = strategy.equity * leverageCap / (activeEntry * pointValue)
-        float quantity = math.max(0, math.min(qtyRisk, qtyCap))
-        if quantity > 0
-            if bull
-                strategy.entry("SMC-L", strategy.long, qty=quantity, limit=activeEntry, comment="SMC FVG retest")
-                strategy.exit("SMC-L-X", from_entry="SMC-L", stop=activeStop, limit=activeTarget, comment_loss="structural stop", comment_profit="R target")
-            else
-                strategy.entry("SMC-S", strategy.short, qty=quantity, limit=activeEntry, comment="SMC FVG retest")
-                strategy.exit("SMC-S-X", from_entry="SMC-S", stop=activeStop, limit=activeTarget, comment_loss="structural stop", comment_profit="R target")
+        activeQuantity := math.max(0, math.min(qtyRisk, qtyCap))
+        if activeQuantity > 0
             if bull
                 label.new(bar_index, low, "BULL MSS + FVG", style=label.style_label_up, color=color.new(color.green, 0), textcolor=color.white, size=size.small)
             else
@@ -559,6 +554,7 @@ if (bullishMss or bearishMss) and setupState == 0 and sessionOk
         else
             setupState := 0
             activeDirection := 0
+            activeQuantity := na
     pendingDirection := 0
     pendingSweepBar := na
     pendingSweepExtreme := na
@@ -584,12 +580,22 @@ if structuralInvalidation or setupExpired
     activeEntry := na
     activeStop := na
     activeTarget := na
+    activeQuantity := na
     activeSetupId := ""
     setupCreatedBar := na
     retestAlertSent := false
 else if entryZoneTouched and not retestAlertSent
     retestAlertSent := true
-    f_emit("SETUP_TRIGGERED", activeSetupId, activeDirection, activeEntry, activeStop, "{\"entryMode\":\"FVG midpoint retest\"}")
+    f_emit("SETUP_TRIGGERED", activeSetupId, activeDirection, activeEntry, activeStop, "{\"entryMode\":\"FVG midpoint retest\",\"plannedQuantity\":" + str.tostring(activeQuantity) + "}")
+    // A confirmed retest queues a market entry; process_orders_on_close=false
+    // makes the broker emulator fill at the next bar's open, as AMI does.
+    if activeQuantity > 0
+        if activeDirection == 1
+            strategy.entry("SMC-L", strategy.long, qty=activeQuantity, comment="SMC retest next-open")
+            strategy.exit("SMC-L-X", from_entry="SMC-L", stop=activeStop, limit=activeTarget, comment_loss="structural stop", comment_profit="R target")
+        else
+            strategy.entry("SMC-S", strategy.short, qty=activeQuantity, comment="SMC retest next-open")
+            strategy.exit("SMC-S-X", from_entry="SMC-S", stop=activeStop, limit=activeTarget, comment_loss="structural stop", comment_profit="R target")
 
 // Detect the broker emulator's limit fill and anchor the target to the actual fill.
 bool positionJustOpened = strategy.position_size != 0 and strategy.position_size[1] == 0
