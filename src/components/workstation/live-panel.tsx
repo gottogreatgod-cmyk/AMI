@@ -15,7 +15,7 @@ import { MiniChart, type ChartMarker, type ChartPriceLevel } from "./mini-chart"
 import { fmtPrice, fmtTime, usePolling } from "./hooks";
 import { cn } from "@/lib/utils";
 
-const TIMEFRAMES: Timeframe[] = ["5m", "15m", "45m", "1h", "3h", "4h", "1d"];
+const TIMEFRAMES: Timeframe[] = ["5m", "15m", "45m", "1h", "3h", "4h", "1d", "1w"];
 
 interface MarketOption {
   symbol: string;
@@ -81,7 +81,7 @@ interface SmcResponse {
       discount: boolean;
     };
     recentSweep: SmcEvent | null;
-    liquidityPools: Array<{ id: string; side: string; price: number; swept: boolean }>;
+    liquidityPools: Array<{ id: string; side: "buy-side" | "sell-side"; price: number; swept: boolean }>;
     activeFvgs: Array<{ id: string; direction: string; top: number; bottom: number; touched: boolean }>;
     activeOrderBlocks: Array<{ id: string; direction: string; top: number; bottom: number; touched: boolean }>;
     setups: Setup[];
@@ -202,15 +202,24 @@ export function LivePanel({
   }, [analysis?.events]);
 
   const chartLevels = useMemo<ChartPriceLevel[]>(() => {
-    if (!selectedSetup) return [];
-    return [
-      { id: "zone-high", price: selectedSetup.fvgTop, title: "FVG HIGH", color: "#e7b86d", lineStyle: 2 },
-      { id: "zone-low", price: selectedSetup.fvgBottom, title: "FVG LOW", color: "#e7b86d", lineStyle: 2 },
-      { id: "entry", price: selectedSetup.entryPrice, title: "ENTRY MID", color: "#73a8e8", lineStyle: 0 },
-      { id: "stop", price: selectedSetup.stopPrice, title: "INVALIDATION", color: "#ef777d", lineStyle: 2 },
-      { id: "target", price: selectedSetup.targetPrice, title: "TARGET", color: "#4bc39a", lineStyle: 2 },
-    ];
-  }, [selectedSetup]);
+    const levels: ChartPriceLevel[] = [];
+    if (selectedSetup) {
+      levels.push(
+        { id: "zone-high", price: selectedSetup.fvgTop, title: "FVG HIGH", color: "#e7b86d", lineStyle: 2 },
+        { id: "zone-low", price: selectedSetup.fvgBottom, title: "FVG LOW", color: "#e7b86d", lineStyle: 2 },
+        { id: "entry", price: selectedSetup.entryPrice, title: "ENTRY MID", color: "#73a8e8", lineStyle: 0 },
+        { id: "stop", price: selectedSetup.stopPrice, title: "INVALIDATION", color: "#ef777d", lineStyle: 2 },
+        { id: "target", price: selectedSetup.targetPrice, title: "TARGET", color: "#4bc39a", lineStyle: 2 },
+      );
+    }
+    if (analysis?.structure.lastSwingHigh) levels.push({ id: "swing-high", price: analysis.structure.lastSwingHigh.price, title: "SWING HIGH", color: "#b69af0", lineStyle: 3 });
+    if (analysis?.structure.lastSwingLow) levels.push({ id: "swing-low", price: analysis.structure.lastSwingLow.price, title: "SWING LOW", color: "#b69af0", lineStyle: 3 });
+    if (analysis?.structure.equilibrium != null) levels.push({ id: "equilibrium", price: analysis.structure.equilibrium, title: "EQUILIBRIUM", color: "#8193a3", lineStyle: 1 });
+    (analysis?.liquidityPools ?? []).filter((pool) => !pool.swept).slice(-3).forEach((pool, index) => {
+      levels.push({ id: pool.id, price: pool.price, title: pool.side === "buy-side" ? "EQH LIQ " + String(index + 1) : "EQL LIQ " + String(index + 1), color: "#e7b86d", lineStyle: 2 });
+    });
+    return levels;
+  }, [analysis, selectedSetup]);
 
   const alignedVotes = selectedSetup
     ? (signals.data?.states ?? []).filter((item) => item.bias === (selectedSetup.direction === "bullish" ? "long" : "short"))
@@ -314,9 +323,10 @@ export function LivePanel({
                 <StructureValue label="EQUILIBRIUM" value={fmtPrice(analysis?.structure.equilibrium, decimals)} />
                 <StructureValue label="RECENT SWEEP" value={analysis?.recentSweep ? analysis.recentSweep.direction.toUpperCase() + " · " + fmtPrice(analysis.recentSweep.price, decimals) : "NONE"} />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
                 <ZoneList title="ACTIVE FAIR VALUE GAPS" items={analysis?.activeFvgs.slice(-5) ?? []} decimals={decimals} />
                 <ZoneList title="ACTIVE ORDER BLOCKS" items={analysis?.activeOrderBlocks.slice(-5) ?? []} decimals={decimals} />
+                <LiquidityList title="REPEATED EQUAL-HIGH / LOW LEVELS" items={analysis?.liquidityPools.slice(-6).reverse() ?? []} decimals={decimals} />
               </div>
             </section>
 
@@ -339,6 +349,25 @@ export function LivePanel({
                 </div>
               ))}
             </section>
+            <section className="rounded-lg border border-[#1e303d] bg-[#0d1720] p-3">
+              <div className="text-[10px] font-extrabold tracking-[0.08em] text-[#aebdca] mb-2">INTER-MARKET CONTEXT · NOT AN ENTRY TRIGGER</div>
+              <div className="grid grid-cols-3 gap-2">
+                {(["NQ=F", "^VIX", "GC=F"] as const).map((symbol) => {
+                  const item = markets.data?.markets.find((row) => row.symbol === symbol);
+                  return (
+                    <div key={symbol} className="rounded-md border border-[#1c2e3b] bg-[#0a141d] p-2 min-w-0">
+                      <div className="text-[8px] text-[#8193a3] font-bold">{symbol}</div>
+                      <div className="text-[11px] font-bold text-[#c1d0dc] tnum mt-1">{fmtPrice(item?.price, item?.decimals ?? 2)}</div>
+                      <div className={cn("text-[9px] tnum mt-0.5", (item?.changePct ?? 0) > 0 ? "text-[#4bc39a]" : (item?.changePct ?? 0) < 0 ? "text-[#ef777d]" : "text-[#687e90]")}>
+                        {item?.changePct == null ? "—" : ((item.changePct > 0 ? "+" : "") + item.changePct.toFixed(2) + "%")}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="text-[8px] text-[#687e90] mt-2">Use VIX / Nasdaq / Gold futures as backdrop and compare their own key levels and rejection/acceptance behaviour. AMI does not infer a fixed inverse-correlation rule.</div>
+            </section>
+
           </div>
 
           <div className="min-w-0 space-y-2">
@@ -535,6 +564,30 @@ function ZoneList({
         <div key={item.id} className="flex items-center justify-between gap-2 py-1 border-t border-[#182734] first:border-0 text-[9px]">
           <span className={item.direction === "bullish" ? "text-[#4bc39a]" : "text-[#ef777d]"}>{item.direction === "bullish" ? "BULL" : "BEAR"}{item.touched ? " · TOUCHED" : ""}</span>
           <span className="text-[#c1d0dc] tnum">{fmtPrice(item.bottom, decimals)} – {fmtPrice(item.top, decimals)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LiquidityList({
+  title,
+  items,
+  decimals,
+}: {
+  title: string;
+  items: Array<{ id: string; side: "buy-side" | "sell-side"; price: number; swept: boolean }>;
+  decimals: number;
+}) {
+  return (
+    <div className="rounded-md border border-[#1c2e3b] bg-[#0a141d] p-2 min-w-0">
+      <div className="text-[8px] font-bold tracking-[0.06em] text-[#8193a3] mb-1">{title}</div>
+      {items.length === 0 && <div className="text-[9px] text-[#596b79]">none confirmed</div>}
+      {items.map((item) => (
+        <div key={item.id} className="flex items-center justify-between gap-2 py-1 border-t border-[#182734] first:border-0 text-[9px]">
+          <span className={item.side === "buy-side" ? "text-[#e7b86d]" : "text-[#73a8e8]"}>{item.side === "buy-side" ? "EQH / BUY" : "EQL / SELL"}</span>
+          <span className="text-[#c1d0dc] tnum">{fmtPrice(item.price, decimals)}</span>
+          <span className={item.swept ? "text-[#687e90]" : "text-[#4bc39a]"}>{item.swept ? "SWEPT" : "WAIT"}</span>
         </div>
       ))}
     </div>
