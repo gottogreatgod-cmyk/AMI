@@ -87,6 +87,7 @@ export async function GET(req: NextRequest) {
     const cached = cacheGet<unknown>(cacheKey);
     if (cached) return NextResponse.json(cached);
 
+    let traceWriteFailures = 0;
     const items: Array<{
       symbol: string;
       name: string;
@@ -121,10 +122,11 @@ export async function GET(req: NextRequest) {
               activeSetups: [], activeFvgs: 0, activeOrderBlocks: 0,
               dataQuality: { coverage: quality.coverage, bars: 0, coveredDays: 0, note: quality.note },
               error: "No closed bars returned by provider",
+              trace: null,
             };
           }
           const analysis = calculateSmc(symbol, tf, bars, toSmcOverrides(settings));
-          await persistSmcTrace({
+          const trace = {
             userId: guard.userId,
             symbol,
             timeframe: tf,
@@ -134,7 +136,7 @@ export async function GET(req: NextRequest) {
             events: analysis.events,
             evaluations: analysis.evaluations,
             setups: analysis.setups,
-          });
+          };
           const last = bars[bars.length - 1];
           const activeSetups = analysis.setups
             .filter((setup) => ["WAITING", "TRIGGERED", "OPEN"].includes(setup.status))
@@ -168,6 +170,7 @@ export async function GET(req: NextRequest) {
               note: quality.note,
             },
             error: null,
+            trace,
           };
         } catch {
           return {
@@ -177,10 +180,21 @@ export async function GET(req: NextRequest) {
             activeSetups: [], activeFvgs: 0, activeOrderBlocks: 0,
             dataQuality: { coverage: "UNAVAILABLE", bars: 0, coveredDays: 0 },
             error: "Market data unavailable for this symbol/timeframe",
+            trace: null,
           };
         }
       }));
-      items.push(...results);
+      for (const result of results) {
+        const { trace, ...item } = result;
+        if (trace) {
+          try {
+            await persistSmcTrace(trace);
+          } catch {
+            traceWriteFailures += 1;
+          }
+        }
+        items.push(item);
+      }
     }
 
     const payload = {
@@ -190,6 +204,7 @@ export async function GET(req: NextRequest) {
       activeSetups: items.reduce((sum, item) => sum + item.activeSetups.length, 0),
       scanned: items.filter((item) => item.error == null).length,
       failed: items.filter((item) => item.error != null).length,
+      traceWriteFailures,
       generatedAt: Date.now(),
       researchOnly: true,
       notes: [
@@ -197,6 +212,7 @@ export async function GET(req: NextRequest) {
         "Distance is measured from the latest closed-bar close, not an executable live quote.",
         "The 30-second route cache and underlying market-data cache mean this is periodic research scanning, not tick-by-tick execution.",
         "Continuous futures, spot-gold research symbols and spot proxies are not interchangeable with broker contracts.",
+        traceWriteFailures > 0 ? "Trace ledger write failed for " + String(traceWriteFailures) + " scanned symbol(s); market data is shown but those trace records could not be saved." : "All successfully scanned symbols were written to the user-scoped trace ledger.",
       ],
     };
     cacheSet(cacheKey, payload, 30_000);
