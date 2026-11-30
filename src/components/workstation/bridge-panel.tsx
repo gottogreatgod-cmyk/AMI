@@ -254,7 +254,10 @@ export function BridgePanel({ focusSymbol }: { focusSymbol: string }) {
               <li>Paste the one-time secret into the input <b>Per-user AMI webhook token</b>, then create an alert using <b>Any alert() function call</b>.</li>
               <li>Use the public HTTPS webhook URL of your deployment or secure local tunnel. Stream status and received bars appear below. Keep the token private.</li>
             </ol>
-            <div className="rounded-md border border-[#5c4a2b] bg-[#302719] p-2 text-[9px] text-[#e7c58f]">
+            <div className="rounded-md border border-[#5c4a2b] bg-[#302719] p-2 text-[9px] leading-relaxed text-[#e7c58f]">
+              The current per-user AMI bearer secret is included in the webhook JSON body for account routing. Keep the Pine input and alert private; never publish screenshots or share the configured script. TradingView advises against sending sensitive credentials in webhook bodies. Rotate the secret immediately if exposed. Certificate-verified ingress is a separate security-hardening step and is not enabled yet.
+            </div>
+            <div className="rounded-md border border-[#263746] bg-[#0a141d] p-2 text-[9px] text-[#8193a3]">
               TradingView's broker emulator is not AMI's portfolio backtester. Use AMI Lab runs for cost-aware results, split-sample robustness and canonical stop-first OHLC accounting.
             </div>
           </section>

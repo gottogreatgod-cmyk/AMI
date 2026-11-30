@@ -15,6 +15,12 @@ Pine is not the place for the full AMI quant/SMC engine. The larger algorithms, 
 5. Create one TradingView alert with **Any alert() function call** and the AMI webhook URL.
 6. AMI receives confirmed BAR_CLOSE packets, stores OHLCV and makes the stream available in the LIVE desk's TV STREAM feed selector.
 
+## Credential warning and ingress hardening
+
+The current adapter includes the per-user AMI bearer token in the JSON alert body because the existing webhook maps that token hash to one AMI account. Treat the token, Pine input and alert configuration as private: do not publish or share them, and rotate the token from AMI → BRIDGE if exposed.
+
+TradingView's webhook guidance advises against putting sensitive credentials in webhook bodies. This implementation preserves the existing per-user token contract for compatibility, but it is a documented security trade-off, not the strongest possible ingress design. TradingView also documents HTTPS certificate information that the receiving application can verify. A production hardening follow-up should validate TradingView's HTTPS client certificate at the public ingress and redesign account routing so that the Pine payload does not need to carry a reusable bearer credential. That certificate verification is not implemented in this PR.
+
 The existing ami_bias_engine.pine and ami_smc_engine.pine remain available for Pine-side strategy events. They are separate from the bar-stream adapter; enabling the bar adapter is what gives AMI's larger server-side engines the TradingView chart's own confirmed candles.
 
 ## Local development URL
