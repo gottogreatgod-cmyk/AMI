@@ -226,6 +226,7 @@ export function LivePanel({
   onFocus: (symbol: string) => void;
 }) {
   const [tf, setTf] = useState<Timeframe>("5m");
+  const [feedSource, setFeedSource] = useState<"provider" | "tradingview">("provider");
   const [selectedSetupId, setSelectedSetupId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -273,8 +274,9 @@ export function LivePanel({
   };
   const display = workspaceSettings.display;
   const suffix = "&_=" + String(refreshKey);
-  const smcUrl = "/api/smc?symbol=" + encodeURIComponent(focusSymbol) + "&tf=" + tf + "&days=" + tfDays(tf) + suffix;
-  const candlesUrl = "/api/candles?symbol=" + encodeURIComponent(focusSymbol) + "&tf=" + tf + "&limit=600&days=" + tfDays(tf) + suffix;
+  const sourceParam = "&source=" + feedSource;
+  const smcUrl = "/api/smc?symbol=" + encodeURIComponent(focusSymbol) + "&tf=" + tf + "&days=" + tfDays(tf) + sourceParam + suffix;
+  const candlesUrl = "/api/candles?symbol=" + encodeURIComponent(focusSymbol) + "&tf=" + tf + "&limit=600&days=" + tfDays(tf) + sourceParam + suffix;
   const signalsUrl = "/api/signals?symbol=" + encodeURIComponent(focusSymbol) + suffix;
 
   const smc = usePolling<SmcResponse>(smcUrl, 30_000);
@@ -288,7 +290,9 @@ export function LivePanel({
   const candleBars = candles.data?.bars ?? [];
   const latestBar = candleBars[candleBars.length - 1] ?? null;
   const quoteIsFresh = !!market?.fresh && !!markets.data && Date.now() - markets.data.fetchedAt < 90_000;
-  const quote = quoteIsFresh && market?.price != null ? market.price : latestBar?.c ?? null;
+  const quote = feedSource === "tradingview"
+    ? latestBar?.c ?? null
+    : quoteIsFresh && market?.price != null ? market.price : latestBar?.c ?? null;
   const decimals = market?.decimals ?? symbols.find((item) => item.symbol === focusSymbol)?.decimals ?? 2;
 
   const activeSetups = useMemo(
@@ -400,6 +404,15 @@ export function LivePanel({
           <span className="chip hidden sm:inline-flex">CLOSED-BAR ENGINE · PAPER RESEARCH</span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <Select value={feedSource} onValueChange={(value) => setFeedSource(value as "provider" | "tradingview")}>
+            <SelectTrigger className="h-7 w-[104px] bg-[#0a121a] border-[#223546] text-[10px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="bg-[#0e1720] border-[#223546] text-[11px]">
+              <SelectItem value="provider">PROVIDER</SelectItem>
+              <SelectItem value="tradingview">TV STREAM</SelectItem>
+            </SelectContent>
+          </Select>
           <Select value={focusSymbol} onValueChange={onFocus}>
             <SelectTrigger className="h-7 w-[112px] bg-[#0a121a] border-[#223546] text-[10px]">
               <SelectValue />
@@ -431,6 +444,11 @@ export function LivePanel({
 
       <div className="flex-1 min-h-0 overflow-y-auto ami-scroll p-2 space-y-2">
         {settingsError && <div role="status" className="rounded-md border border-[#5c4a2b] bg-[#302719] px-3 py-2 text-[10px] text-[#e7b86d]">{settingsError}</div>}
+        {feedSource === "tradingview" && candles.data && candles.data.bars.length === 0 && (
+          <div role="status" className="rounded-md border border-[#34506a] bg-[#0d1822] px-3 py-2 text-[10px] text-[#aebdca]">
+            Waiting for confirmed TradingView bars for {focusSymbol} · {tf}. Activate the AMI Live Data Bridge alert; historical bars are not backfilled by TradingView webhooks.
+          </div>
+        )}
         {error && (
           <div role="status" className="rounded-md border border-[#5c4a2b] bg-[#302719] px-3 py-2 text-[10px] text-[#e7b86d]">
             Feed notice: {error}. Retained data remains visible where available.
@@ -438,7 +456,7 @@ export function LivePanel({
         )}
 
         {display.showSummaryMetrics && <div className="grid grid-cols-2 xl:grid-cols-5 gap-1.5">
-          <Metric label="PROVIDER QUOTE" value={fmtPrice(quote, decimals)} detail={quoteIsFresh ? "provider snapshot" : "last closed bar"} />
+          <Metric label={feedSource === "tradingview" ? "TRADINGVIEW CLOSE" : "PROVIDER QUOTE"} value={fmtPrice(quote, decimals)} detail={feedSource === "tradingview" ? "latest received confirmed bar" : quoteIsFresh ? "provider snapshot" : "last closed bar"} />
           <Metric label="EXTERNAL STRUCTURE" value={trendText(trend)} detail="confirmed swing structure" tone={trendTone(trend)} />
           <Metric label="INTERNAL STRUCTURE" value={trendText(internalTrend)} detail="confirmed internal breaks" tone={trendTone(internalTrend)} />
           <Metric label="ACTIVE SETUPS" value={String(analysis?.metrics.active ?? "—")} detail="waiting / triggered / model open" />
@@ -456,6 +474,7 @@ export function LivePanel({
           {radarPlans.length > 0 ? (
             <>
               <div className="text-[8px] text-[#687e90]">Closest planned entries first · proximity is not a quality score or entry trigger</div>
+              {feedSource === "tradingview" && <div className="text-[8px] text-[#e7b86d]">Radar remains on AMI provider feeds; the focused chart and SMC analysis use the selected TradingView stream.</div>}
               <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-1.5">
                 {radarPlans.map((plan) => {
                   const planDecimals = symbols.find((item) => item.symbol === plan.symbol)?.decimals ?? 2;
@@ -796,7 +815,7 @@ export function LivePanel({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[9px] text-[#687e90]">
-          <span>SMC data: {smc.data?.dataQuality.coverage ?? "—"} · {smc.data?.dataQuality.bars ?? 0} closed bars · {smc.data?.dataQuality.provider ?? "—"}</span>
+          <span>SMC data: {smc.data?.dataQuality.coverage ?? "—"} · {smc.data?.dataQuality.bars ?? 0} closed bars · {smc.data?.dataQuality.provider ?? "—"} · {feedSource === "tradingview" ? "TV STREAM" : "AMI PROVIDER"}</span>
           <span>Closed-bar analysis {analysis?.asOf ? "as of " + fmtTime(analysis.asOf) : "pending"} · refreshed {generatedAt ? fmtTime(generatedAt) : "—"}</span>
         </div>
         <div className="rounded-md border border-[#263746] bg-[#0b141d] px-3 py-2 text-[9px] leading-relaxed text-[#8193a3]">
