@@ -5,6 +5,10 @@ import { requireSession, badRequest, serverError } from "@/lib/api";
 import { TIMEFRAMES, type Timeframe } from "@/lib/engine/types";
 import { calculateSmc, type SmcSetup, type SmcSetupStatus } from "@/lib/engine/smc";
 import { cacheGet, cacheSet } from "@/lib/data/cache";
+import { db } from "@/lib/db";
+import { SMC_ENGINE_VERSION } from "@/lib/engine/smc";
+import { DEFAULT_WORKSPACE_SETTINGS, parseWorkspaceSettings, toSmcOverrides } from "@/lib/settings/confluence";
+import { persistSmcTrace } from "@/lib/engine/smc-trace";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -76,7 +80,10 @@ export async function GET(req: NextRequest) {
     }
 
     const days = scanDays(tf);
-    const cacheKey = "opportunity-radar|" + tf + "|" + symbols.join(",") + "|" + days;
+    const settingsRow = await db.userWorkspaceSettings.findUnique({ where: { userId: guard.userId } });
+    const settings = settingsRow ? parseWorkspaceSettings(settingsRow.config) : DEFAULT_WORKSPACE_SETTINGS;
+    const settingsVersion = settingsRow?.version ?? 0;
+    const cacheKey = "opportunity-radar|" + guard.userId + "|" + settingsVersion + "|" + tf + "|" + symbols.join(",") + "|" + days;
     const cached = cacheGet<unknown>(cacheKey);
     if (cached) return NextResponse.json(cached);
 
@@ -116,7 +123,18 @@ export async function GET(req: NextRequest) {
               error: "No closed bars returned by provider",
             };
           }
-          const analysis = calculateSmc(symbol, tf, bars);
+          const analysis = calculateSmc(symbol, tf, bars, toSmcOverrides(settings));
+          await persistSmcTrace({
+            userId: guard.userId,
+            symbol,
+            timeframe: tf,
+            settingsVersion,
+            settings,
+            engineVersion: SMC_ENGINE_VERSION,
+            events: analysis.events,
+            evaluations: analysis.evaluations,
+            setups: analysis.setups,
+          });
           const last = bars[bars.length - 1];
           const activeSetups = analysis.setups
             .filter((setup) => ["WAITING", "TRIGGERED", "OPEN"].includes(setup.status))
