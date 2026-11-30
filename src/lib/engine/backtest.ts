@@ -215,8 +215,9 @@ function entrySignalAt(bars: Bar[], i: number, cfg: StrategyConfig, s: Series): 
 }
 
 /** Signal-based exit at bar close i (for an open position with direction dir). */
-function signalExitAt(bars: Bar[], i: number, dir: 1 | -1, cfg: StrategyConfig, s: Series): boolean {
+function signalExitAt(bars: Bar[], i: number, dir: 1 | -1, cfg: StrategyConfig, s: Series, entryIdx: number): boolean {
   const c = bars[i].c;
+  if (cfg.entry.kind === "smc-setup" && cfg.entry.smc && i - entryIdx >= cfg.entry.smc.maxHoldingBars) return true;
   if (cfg.exit.exitOnChannelMid && s.dc) {
     const mid = s.dc.mid[i];
     if (!Number.isNaN(mid)) {
@@ -523,7 +524,7 @@ export function runBacktest(
         }
       }
       // signal exits → exit at NEXT bar open
-      if (signalExitAt(bars, i, pos.dir, cfg, s)) {
+      if (signalExitAt(bars, i, pos.dir, cfg, s, pos.entryIdx)) {
         pendingExit = true;
       }
     } else if (i < n - 1 && !halted) {
