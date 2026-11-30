@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { requireSession, badRequest, serverError } from "@/lib/api";
-import { getInstrument } from "@/lib/data/instruments";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +10,7 @@ const EVENTS = new Set([
   "SWEEP", "EQUAL_HIGHS", "EQUAL_LOWS", "BOS", "CHOCH", "MSS", "FVG", "ORDER_BLOCK",
   "SETUP_CREATED", "SETUP_TRIGGERED", "TARGET_HIT", "STOP_HIT",
   "SETUP_EXPIRED", "SETUP_INVALIDATED",
+  "FVG_TOUCHED", "FVG_MITIGATED", "FVG_INVALIDATED", "OB_TOUCHED", "OB_MITIGATED", "OB_INVALIDATED",
 ]);
 const finite = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
