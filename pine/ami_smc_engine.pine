@@ -26,6 +26,7 @@ grpLiquidity = "02 · Liquidity"
 showSweeps = input.bool(true, "Show liquidity sweeps", group=grpLiquidity)
 showLiquidityLevels = input.bool(true, "Extend confirmed swing liquidity", group=grpLiquidity)
 sweepBufferTicks = input.int(0, "Minimum sweep penetration (ticks)", minval=0, maxval=100, group=grpLiquidity)
+equalToleranceAtr = input.float(0.10, "Equal highs / lows tolerance × ATR", minval=0.01, maxval=1, step=0.01, group=grpLiquidity)
 
 grpImbalance = "03 · Imbalance / order blocks"
 showFvg = input.bool(true, "Draw FVG zones", group=grpImbalance)
@@ -90,13 +91,22 @@ f_position(string p) =>
      p == "Top left" ? position.top_left :
      p == "Bottom left" ? position.bottom_left : position.top_right
 
-f_add_zone(box[] store, int left, float top, float bottom, color fill, color border) =>
+f_add_zone(box[] store, int[] bornBars, int[] directions, bool[] touchedStates, bool[] activeStates,
+     int left, float top, float bottom, int direction, color fill, color border) =>
     box b = box.new(left=left, top=top, right=bar_index + 1, bottom=bottom,
          xloc=xloc.bar_index, extend=extend.right, bgcolor=fill, border_color=border)
     array.push(store, b)
+    array.push(bornBars, bar_index)
+    array.push(directions, direction)
+    array.push(touchedStates, false)
+    array.push(activeStates, true)
     if array.size(store) > maxZones
         box old = array.shift(store)
         box.delete(old)
+        array.shift(bornBars)
+        array.shift(directions)
+        array.shift(touchedStates)
+        array.shift(activeStates)
     b
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -323,6 +333,15 @@ var int setupCreatedCount = 0
 var int sweepCount = 0
 var box[] fvgBoxes = array.new_box()
 var box[] obBoxes = array.new_box()
+var int[] fvgBornBars = array.new_int()
+var int[] fvgDirections = array.new_int()
+var bool[] fvgTouched = array.new_bool()
+var bool[] fvgActive = array.new_bool()
+var int[] obBornBars = array.new_int()
+var int[] obDirections = array.new_int()
+var bool[] obTouched = array.new_bool()
+var bool[] obActive = array.new_bool()
+var int positionOpenedBar = na
 
 float sweepPenetration = sweepBufferTicks * syminfo.mintick
 bool sellSideSweep = barstate.isconfirmed and not na(lastExternalLow) and
@@ -406,11 +425,11 @@ if (bullishMss or bearishMss) and setupState == 0 and sessionOk
         box fvgBox = na
         box obBox = na
         if showFvg
-            fvgBox := f_add_zone(fvgBoxes, bar_index - 2, zoneTop, zoneBottom,
+            fvgBox := f_add_zone(fvgBoxes, fvgBornBars, fvgDirections, fvgTouched, fvgActive, bar_index - 2, zoneTop, zoneBottom, bull ? 1 : -1,
                  bull ? color.new(color.lime, 87) : color.new(color.red, 87),
                  bull ? color.new(color.lime, 35) : color.new(color.red, 35))
         if showOrderBlocks and obExists
-            obBox := f_add_zone(obBoxes, bar_index - 1, foundObTop, foundObBottom,
+            obBox := f_add_zone(obBoxes, obBornBars, obDirections, obTouched, obActive, bar_index - 1, foundObTop, foundObBottom, bull ? 1 : -1,
                  bull ? color.new(color.teal, 88) : color.new(color.orange, 88),
                  bull ? color.new(color.teal, 35) : color.new(color.orange, 35))
         float pointValue = math.max(syminfo.pointvalue, 0.000001)
