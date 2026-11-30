@@ -343,6 +343,52 @@ var bool[] obTouched = array.new_bool()
 var bool[] obActive = array.new_bool()
 var int positionOpenedBar = na
 
+// Zone lifecycle is updated on confirmed bars only. A touched zone stays visible
+// with a muted fill; a fully mitigated or invalidated zone stops extending.
+if barstate.isconfirmed and array.size(fvgBoxes) > 0
+    for zoneIndex = array.size(fvgBoxes) - 1 to 0
+        if array.get(fvgActive, zoneIndex) and bar_index > array.get(fvgBornBars, zoneIndex)
+            box zone = array.get(fvgBoxes, zoneIndex)
+            int direction = array.get(fvgDirections, zoneIndex)
+            float top = box.get_top(zone)
+            float bottom = box.get_bottom(zone)
+            bool touchedNow = low <= top and high >= bottom
+            bool fullyMitigated = direction == 1 ? low <= bottom : high >= top
+            bool invalidated = direction == 1 ? close < bottom : close > top
+            if touchedNow and not array.get(fvgTouched, zoneIndex)
+                array.set(fvgTouched, zoneIndex, true)
+                box.set_bgcolor(zone, color.new(color.gray, 88))
+                f_emit("FVG_TOUCHED", "fvg-touch-" + str.tostring(array.get(fvgBornBars, zoneIndex)), direction, close, na, "{\"top\":" + str.tostring(top) + ",\"bottom\":" + str.tostring(bottom) + "}")
+            if fullyMitigated or invalidated
+                box.set_extend(zone, extend.none)
+                box.set_right(zone, bar_index)
+                box.set_border_color(zone, invalidated ? color.new(color.red, 10) : color.new(color.gray, 35))
+                box.set_bgcolor(zone, invalidated ? color.new(color.red, 91) : color.new(color.gray, 93))
+                array.set(fvgActive, zoneIndex, false)
+                f_emit(invalidated ? "FVG_INVALIDATED" : "FVG_MITIGATED", "fvg-end-" + str.tostring(array.get(fvgBornBars, zoneIndex)), direction, close, na, "{\"top\":" + str.tostring(top) + ",\"bottom\":" + str.tostring(bottom) + "}")
+
+if barstate.isconfirmed and array.size(obBoxes) > 0
+    for zoneIndex = array.size(obBoxes) - 1 to 0
+        if array.get(obActive, zoneIndex) and bar_index > array.get(obBornBars, zoneIndex)
+            box zone = array.get(obBoxes, zoneIndex)
+            int direction = array.get(obDirections, zoneIndex)
+            float top = box.get_top(zone)
+            float bottom = box.get_bottom(zone)
+            bool touchedNow = low <= top and high >= bottom
+            bool fullyMitigated = direction == 1 ? low <= bottom : high >= top
+            bool invalidated = direction == 1 ? close < bottom : close > top
+            if touchedNow and not array.get(obTouched, zoneIndex)
+                array.set(obTouched, zoneIndex, true)
+                box.set_bgcolor(zone, color.new(color.gray, 88))
+                f_emit("OB_TOUCHED", "ob-touch-" + str.tostring(array.get(obBornBars, zoneIndex)), direction, close, na, "{\"top\":" + str.tostring(top) + ",\"bottom\":" + str.tostring(bottom) + "}")
+            if fullyMitigated or invalidated
+                box.set_extend(zone, extend.none)
+                box.set_right(zone, bar_index)
+                box.set_border_color(zone, invalidated ? color.new(color.red, 10) : color.new(color.gray, 35))
+                box.set_bgcolor(zone, invalidated ? color.new(color.red, 91) : color.new(color.gray, 93))
+                array.set(obActive, zoneIndex, false)
+                f_emit(invalidated ? "OB_INVALIDATED" : "OB_MITIGATED", "ob-end-" + str.tostring(array.get(obBornBars, zoneIndex)), direction, close, na, "{\"top\":" + str.tostring(top) + ",\"bottom\":" + str.tostring(bottom) + "}")
+
 float sweepPenetration = sweepBufferTicks * syminfo.mintick
 bool sellSideSweep = barstate.isconfirmed and not na(lastExternalLow) and
      lastExternalLowBar != lastSweptLowBar and low < lastExternalLow - sweepPenetration and close > lastExternalLow
