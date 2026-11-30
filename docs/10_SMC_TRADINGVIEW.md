@@ -90,6 +90,11 @@ The added SQL migration records the two new tables, but this repository's existi
 
 ## TradingView installation
 
+The branch keeps two separate Pine strategies:
+
+- `pine/ami_bias_engine.pine` — existing AMI quantitative baseline with Donchian-break and TS-momentum presets, HTF gate, ATR stop/trail and risk dashboard. The named 1D and 4H presets enforce their chart timeframe; choose Custom for other intervals.
+- `pine/ami_smc_engine.pine` — the SMC strategy with liquidity sweeps, structure shifts, FVG/OB retests and the setup lifecycle dashboard.
+
 1. Open `pine/ami_smc_engine.pine` in the repository and copy the complete source into TradingView Pine Editor.
 2. Save it as **AMI SMC Bias Engine** and add it to a chart. The intended starting chart is your broker's XAUUSD 5m feed; confirm the symbol and point value are correct.
 3. Start with HTF bias = 1h EMA trend, fast 20 / slow 50; quant confirmation Off; session Any; OB overlap Off; premium/discount Off. Then add filters one at a time and measure the effect.
