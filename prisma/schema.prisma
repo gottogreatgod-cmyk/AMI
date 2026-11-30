@@ -24,6 +24,8 @@ model User {
   strategies   Strategy[]
   runs         Run[]
   campaigns    Campaign[]
+  tradingViewConnection TradingViewConnection?
+  tradingViewEvents TradingViewEvent[]
 }
 
 model Strategy {
@@ -93,4 +95,41 @@ model Campaign {
   runs         Run[]
 
   @@index([userId, createdAt])
+}
+
+
+model TradingViewConnection {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([revokedAt])
+}
+
+model TradingViewEvent {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventKey   String
+  event      String
+  symbol     String
+  tf         String
+  preset     String?
+  dir        Int      @default(0)
+  price      Float
+  stop       Float?
+  htfBias    Int?
+  atr        Float?
+  barTime    Float?
+  setupId    String?
+  details    String?
+  receivedAt DateTime @default(now())
+
+  @@unique([userId, eventKey])
+  @@index([userId, receivedAt])
+  @@index([userId, symbol, receivedAt])
 }
