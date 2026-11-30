@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import type { StrategyConfig } from "./types";
+import { TF_RANK } from "./types";
 
 export const STARTER_STRATEGIES: StrategyConfig[] = [
   {
@@ -75,6 +76,38 @@ export const STARTER_STRATEGIES: StrategyConfig[] = [
     warmupBars: 40,
   },
   {
+    key: "smc-xauusd-5m-sweep-mss-fvg",
+    name: "SMC Gold 5m — Sweep / MSS / FVG Retest",
+    description:
+      "Closed-bar sell-side or buy-side liquidity sweep, opposite swing break with displacement, three-candle FVG and midpoint retest. Structural stop beyond the sweep extreme; 2R target; 1h EMA(20/50) directional gate. A research baseline, not a live-trading recommendation.",
+    family: "smc",
+    timeframe: "5m",
+    direction: "both",
+    entry: {
+      kind: "smc-setup",
+      lookback: 20,
+      smc: {
+        pivotLength: 3,
+        maxBarsAfterSweep: 20,
+        minDisplacementAtr: 0.8,
+        minFvgAtr: 0.05,
+        orderBlockLookback: 12,
+        requireOrderBlockOverlap: false,
+        requirePremiumDiscount: false,
+        stopBufferAtr: 0.1,
+        targetR: 2,
+        maxHoldingBars: 120,
+        maxSetups: 12,
+        sessionFilter: "any",
+      },
+    },
+    exit: { takeR: 2, trailAtr: null },
+    risk: { riskPerTrade: 0.005, leverageCap: 3, stopAtr: 2, sizeMode: "risk" },
+    htf: { tf: "1h", type: "ema-trend", fast: 20, slow: 50 },
+    atrPeriod: 14,
+    warmupBars: 80,
+  },
+  {
     key: "tsmom-90-vol-target",
     name: "Time-Series Momentum + Vol Target",
     description:
@@ -99,11 +132,24 @@ export function validateConfig(cfg: StrategyConfig): string[] {
   if (!(cfg.risk.leverageCap > 0 && cfg.risk.leverageCap <= 500)) errs.push("leverageCap must be in (0, 500]");
   if (!(cfg.risk.stopAtr > 0 && cfg.risk.stopAtr <= 20)) errs.push("stopAtr must be in (0, 20]");
   if (!["risk", "leverage"].includes(cfg.risk.sizeMode)) errs.push("sizeMode must be risk|leverage");
-  if (!["15m", "45m", "1h", "3h", "4h", "1d", "1w"].includes(cfg.timeframe)) errs.push("bad timeframe");
+  if (!["5m", "15m", "45m", "1h", "3h", "4h", "1d", "1w"].includes(cfg.timeframe)) errs.push("bad timeframe");
   if (cfg.entry.lookback < 2 || cfg.entry.lookback > 500) errs.push("entry.lookback must be in [2, 500]");
   if (cfg.exit.takeR != null && (cfg.exit.takeR < 0.5 || cfg.exit.takeR > 20)) errs.push("takeR must be in [0.5, 20]");
+  if (cfg.entry.kind === "smc-setup") {
+    const smc = cfg.entry.smc;
+    if (!smc) errs.push("entry.smc required for smc-setup");
+    else {
+      if (smc.pivotLength < 2 || smc.pivotLength > 20) errs.push("SMC pivotLength must be in [2, 20]");
+      if (smc.maxBarsAfterSweep < 2 || smc.maxBarsAfterSweep > 200) errs.push("SMC maxBarsAfterSweep must be in [2, 200]");
+      if (smc.minDisplacementAtr <= 0 || smc.minDisplacementAtr > 10) errs.push("SMC minDisplacementAtr must be in (0, 10]");
+      if (smc.minFvgAtr < 0 || smc.minFvgAtr > 5) errs.push("SMC minFvgAtr must be in [0, 5]");
+      if (smc.targetR < 0.5 || smc.targetR > 20) errs.push("SMC targetR must be in [0.5, 20]");
+      if (smc.orderBlockLookback < 1 || smc.orderBlockLookback > 100) errs.push("SMC orderBlockLookback must be in [1, 100]");
+      if (smc.maxSetups < 1 || smc.maxSetups > 100) errs.push("SMC maxSetups must be in [1, 100]");
+    }
+  }
   if (cfg.htf) {
-    if (cfg.htf.tf === cfg.timeframe) errs.push("htf.tf must differ from trading timeframe");
+    if (TF_RANK[cfg.htf.tf] <= TF_RANK[cfg.timeframe]) errs.push("htf.tf must be higher than the strategy timeframe");
     if (cfg.htf.fast < 2 || cfg.htf.slow > 400 || cfg.htf.fast > cfg.htf.slow) {
       errs.push("htf fast/slow params invalid (need 2 <= fast <= slow <= 400)");
     }
