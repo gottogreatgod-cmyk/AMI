@@ -136,17 +136,31 @@ bool htfLongOk = not htfEnabled or (biasMode == "Range neutral" ? htfBias == 1 :
 bool htfShortOk = not htfEnabled or (biasMode == "Range neutral" ? htfBias == 1 : htfBias == -1)
 
 float atrValue = ta.atr(atrLen)
+f_tf_label() =>
+    string tfOut = timeframe.period
+    if timeframe.isintraday
+        int minutes = timeframe.multiplier
+        tfOut := minutes == 60 ? "1h" : minutes == 180 ? "3h" : minutes == 240 ? "4h" : str.tostring(minutes) + "m"
+    else if timeframe.isdaily
+        tfOut := str.tostring(timeframe.multiplier) + "d"
+    else if timeframe.isweekly
+        tfOut := str.tostring(timeframe.multiplier) + "w"
+    else if timeframe.ismonthly
+        tfOut := str.tostring(timeframe.multiplier) + "M"
+    tfOut
+
 f_emit(string eventName, string eventId, int direction, float price, float stopPrice, string detailJson) =>
     if sendWebhook and str.length(webhookToken) == 64
         string stopText = na(stopPrice) ? "null" : str.tostring(stopPrice, format.mintick)
         string symbolOut = str.length(amiSymbol) > 0 ? amiSymbol : syminfo.ticker
+        string tfOut = f_tf_label()
         string payload = "{\"v\":1,\"token\":\"" + webhookToken +
              "\",\"event\":\"" + eventName +
-             "\",\"eventKey\":\"" + symbolOut + ":" + timeframe.period + ":" + str.tostring(time_close) + ":" + eventName + ":" + eventId +
+             "\",\"eventKey\":\"" + symbolOut + ":" + tfOut + ":" + str.tostring(time_close) + ":" + eventName + ":" + eventId +
              "\",\"setupId\":\"" + eventId +
              "\",\"symbol\":\"" + symbolOut +
              "\",\"tvTicker\":\"" + syminfo.tickerid +
-             "\",\"tf\":\"" + timeframe.period +
+             "\",\"tf\":\"" + tfOut +
              "\",\"preset\":\"" + amiPreset +
              "\",\"dir\":" + str.tostring(direction) +
              ",\"price\":" + str.tostring(price, format.mintick) +
