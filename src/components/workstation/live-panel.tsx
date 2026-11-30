@@ -742,7 +742,7 @@ export function LivePanel({
                 {(!smc.data?.trace.evaluations || smc.data.trace.evaluations.length === 0) && <div className="text-[9px] text-[#687e90]">No SMC setup candidates recorded yet. Engine events are still retained as they occur.</div>}
               </div>
             </section>}
-            <section className="rounded-lg border border-[#1e303d] bg-[#0d1720] p-3">
+            {display.showAuditHistory && <section className="rounded-lg border border-[#1e303d] bg-[#0d1720] p-3">
               <div className="text-[10px] font-extrabold tracking-[0.08em] text-[#aebdca] mb-2">RECENT ENGINE EVENTS</div>
               <div className="space-y-1.5">
                 {(analysis?.events ?? []).slice(-7).reverse().map((event, index) => (
@@ -754,7 +754,7 @@ export function LivePanel({
                 ))}
                 {(!analysis?.events || analysis.events.length === 0) && <div className="text-[9px] text-[#687e90]">No structure or liquidity events in the loaded window.</div>}
               </div>
-            </section>
+            </section>}
           </div>
         </div>
 

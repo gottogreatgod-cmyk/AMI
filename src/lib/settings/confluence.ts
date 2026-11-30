@@ -56,7 +56,7 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
     showQuantPanel: true,
     showIntermarketPanel: true,
     showConfluenceTrace: true,
-    showAuditHistory: true,
+    showAuditHistory: false,
   },
   confluences: {
     orderBlockOverlap: "supporting",

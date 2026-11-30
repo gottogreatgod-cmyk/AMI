@@ -29,8 +29,8 @@ function readArray<T>(raw: string | null | undefined): T[] {
   }
 }
 
-function eventKey(event: SmcEvent): string {
-  return [event.type, String(event.time), String(event.index), event.setupId ?? ""].join("|");
+function eventKey(event: SmcEvent, engineVersion: string): string {
+  return [engineVersion, event.type, String(event.time), String(event.index), event.setupId ?? ""].join("|");
 }
 
 export async function persistSmcTrace(args: {
@@ -57,7 +57,7 @@ export async function persistSmcTrace(args: {
     const eventRows = readArray<StoredSmcEvent>(existing?.events);
     const eventMap = new Map(eventRows.map((event) => [event.eventKey, event]));
     for (const event of args.events) {
-      const key = eventKey(event);
+      const key = eventKey(event, args.engineVersion);
       if (!eventMap.has(key)) {
         eventMap.set(key, {
           ...event,
