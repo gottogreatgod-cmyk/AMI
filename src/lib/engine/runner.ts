@@ -23,7 +23,8 @@ import { getInstrument } from "@/lib/data/instruments";
 import { runBacktest, buildHtfStates, computeWarmup } from "./backtest";
 import { autoReview } from "./review";
 import { downsampleEquity, summarizeRun } from "./scoring";
-import { atr as atrSeries, donchian as donchianSeries, rsi as rsiSeries } from "./indicators";
+import { atr as atrSeries, donchian as donchianSeries, rsi as rsiSeries, ema as emaSeries, bollinger as bollingerSeries } from "./indicators";
+import { calculateSmc } from "./smc";
 
 export const MAX_STORED_TRADES = 1000;
 
@@ -228,7 +229,18 @@ export interface SignalState {
   tf: Timeframe;
   strategyKey: string;
   strategyName: string;
+  /** Entry rule before the HTF confluence gate. */
+  rawBias: "long" | "short" | null;
+  /** true when the raw signal exists but the configured HTF filter blocks it. */
+  gateBlocked: boolean;
   bias: "long" | "short" | "flat" | null;
+  smc?: {
+    trend: -1 | 0 | 1;
+    activeSetups: number;
+    activeFvgs: number;
+    activeOrderBlocks: number;
+    recentSweep: { direction: "bullish" | "bearish"; price: number; time: number } | null;
+  } | null;
   htfState: "bull" | "bear" | "neutral" | "n/a" | "range-ok" | "trending";
   lastPrice: number;
   atrPct: number;
@@ -254,6 +266,7 @@ export async function currentSignalState(
     : { bars: null as Bar[] | null };
 
   const n = bars.length;
+  if (n === 0) throw new Error("No closed bars available for " + symbol + " " + tf);
   const i = n - 1;
   const warmup = computeWarmup(cfg);
 
@@ -262,6 +275,15 @@ export async function currentSignalState(
   const htf = htfBars ? buildHtfStates(htfBars, cfg) : null;
   const gate = htfStateFor(htf, bars[i].ct);
   const atrPct = seriesInfo.atr > 0 ? (seriesInfo.atr / bars[i].c) * 100 : 0;
+  const warm = n > warmup;
+  const raw = warm ? entrySignal : 0;
+  const gateAllows = !cfg.htf || !htf
+    ? true
+    : cfg.htf.type === "range-neutral"
+      ? gate >= 1
+      : gate === raw;
+  const gated = raw !== 0 && gateAllows ? raw : 0;
+  const smcResult = seriesInfo.smc;
 
   let htfState: SignalState["htfState"] = "n/a";
   if (cfg.htf) {
@@ -274,7 +296,20 @@ export async function currentSignalState(
     tf,
     strategyKey: cfg.key,
     strategyName: cfg.name,
-    bias: n > warmup ? (entrySignal === 1 ? "long" : entrySignal === -1 ? "short" : null) : null,
+    rawBias: raw === 1 ? "long" : raw === -1 ? "short" : null,
+    gateBlocked: raw !== 0 && gated === 0,
+    bias: gated === 1 ? "long" : gated === -1 ? "short" : null,
+    smc: smcResult ? {
+      trend: smcResult.structure.trend,
+      activeSetups: smcResult.metrics.active,
+      activeFvgs: smcResult.activeFvgs.length,
+      activeOrderBlocks: smcResult.activeOrderBlocks.length,
+      recentSweep: smcResult.recentSweep ? {
+        direction: smcResult.recentSweep.direction as "bullish" | "bearish",
+        price: smcResult.recentSweep.price,
+        time: smcResult.recentSweep.time,
+      } : null,
+    } : null,
     htfState,
     lastPrice: bars[i].c,
     atrPct,
@@ -294,9 +329,17 @@ function evaluateHead(bars: Bar[], cfg: StrategyConfig) {
   const closes = bars.map((b) => b.c);
   const a = atrSeries(bars, cfg.atrPeriod);
   const dc = donchianSeries(bars, cfg.entry.lookback);
-  const rsiVals = cfg.entry.kind === "rsi-extreme" || cfg.exit.exitOnRsiMid ? rsiSeries(closes, cfg.entry.rsiPeriod ?? 2) : null;
+  const needsRsi = cfg.entry.kind === "rsi-extreme" || cfg.exit.exitOnRsiMid;
+  const rsiVals = needsRsi ? rsiSeries(closes, cfg.entry.rsiPeriod ?? 2) : null;
+  const needsBands = cfg.entry.kind === "rsi-extreme" || cfg.entry.kind === "bb-extreme";
+  const bbVals = needsBands ? bollingerSeries(closes, cfg.entry.bbPeriod ?? 20, cfg.entry.bbStd ?? 2) : null;
+  const emaVals = cfg.entry.emaFilter ? emaSeries(closes, cfg.entry.emaFilter) : null;
+  const em = emaVals ? emaVals[i] : NaN;
+  const smc = cfg.entry.kind === "smc-setup"
+    ? calculateSmc(cfg.key, cfg.timeframe, bars, cfg.entry.smc)
+    : null;
 
-  // Simplified re-evaluation of the entry rule on the head bar:
+  // Evaluate the newest CLOSED bar with the same entry semantics as backtest.ts.
   let sig: 0 | 1 | -1 = 0;
   const c = bars[i].c;
   if (i >= cfg.entry.lookback) {
@@ -307,9 +350,16 @@ function evaluateHead(bars: Bar[], cfg: StrategyConfig) {
         break;
       case "rsi-extreme": {
         const r = rsiVals?.[i];
-        if (r != null && !Number.isNaN(r)) {
-          if (r < (cfg.entry.rsiLongBelow ?? 10)) sig = 1;
-          else if (r > (cfg.entry.rsiShortAbove ?? 90)) sig = -1;
+        if (r != null && !Number.isNaN(r) && bbVals && !Number.isNaN(bbVals.lower[i]) && !Number.isNaN(bbVals.upper[i])) {
+          if (r < (cfg.entry.rsiLongBelow ?? 10) && c <= bbVals.lower[i]) sig = 1;
+          else if (r > (cfg.entry.rsiShortAbove ?? 90) && c >= bbVals.upper[i]) sig = -1;
+        }
+        break;
+      }
+      case "bb-extreme": {
+        if (bbVals && !Number.isNaN(bbVals.lower[i]) && !Number.isNaN(bbVals.upper[i])) {
+          if (c <= bbVals.lower[i]) sig = 1;
+          else if (c >= bbVals.upper[i]) sig = -1;
         }
         break;
       }
@@ -317,14 +367,25 @@ function evaluateHead(bars: Bar[], cfg: StrategyConfig) {
         const lb = cfg.entry.momentumLookback ?? 90;
         if (i >= lb) {
           const mom = c - bars[i - lb].c;
-          sig = mom > 0 ? 1 : mom < 0 ? -1 : 0;
+          const trendOk = Number.isNaN(em) ? true : mom > 0 ? c > em : c < em;
+          sig = mom > 0 && trendOk ? 1 : mom < 0 && trendOk ? -1 : 0;
         }
         break;
       }
+      case "smc-setup":
+        sig = smc?.signals[i] ?? 0;
+        break;
       default:
         sig = 0;
     }
   }
+
+  // EMA confirmation, direction restrictions and SMC are consistent with the
+  // engine evaluator. A configured EMA remains an optional additional filter.
+  if (sig === 1 && cfg.entry.kind !== "ts-momentum" && !Number.isNaN(em) && c < em) sig = 0;
+  if (sig === -1 && cfg.entry.kind !== "ts-momentum" && !Number.isNaN(em) && c > em) sig = 0;
+  if (sig === 1 && cfg.direction === "short") sig = 0;
+  if (sig === -1 && cfg.direction === "long") sig = 0;
 
   return {
     entrySignal: sig,
@@ -333,6 +394,7 @@ function evaluateHead(bars: Bar[], cfg: StrategyConfig) {
       rsi: rsiVals ? rsiVals[i] : null,
       donchianUpper: Number.isNaN(dc.upper[i]) ? null : dc.upper[i],
       donchianLower: Number.isNaN(dc.lower[i]) ? null : dc.lower[i],
+      smc,
     },
   };
 }

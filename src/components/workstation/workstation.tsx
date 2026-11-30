@@ -8,13 +8,15 @@ import { RightSidebar } from "./right-sidebar";
 import { BottomDock } from "./bottom-dock";
 import { LabPanel } from "./lab-panel";
 import { AnalystPanel } from "./analyst-panel";
+import { BridgePanel } from "./bridge-panel";
+import { LivePanel } from "./live-panel";
 import { usePolling } from "./hooks";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
-import { CandlestickChart, FlaskConical, Radio, List } from "lucide-react";
+import { CandlestickChart, FlaskConical, Radio, List, Webhook, Radar } from "lucide-react";
 
-export type WorkstationTab = "desk" | "lab" | "analyst";
+export type WorkstationTab = "live" | "desk" | "lab" | "analyst" | "bridge";
 
 interface MarketsResponse {
   markets: MarketRow[];
@@ -37,7 +39,7 @@ interface Persisted {
 }
 
 export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
-  const [tab, setTab] = useState<WorkstationTab>("desk");
+  const [tab, setTab] = useState<WorkstationTab>("live");
   const [focusSymbol, setFocusSymbol] = useState("BTCUSDT");
   const [slots, setSlots] = useState<ChartSlot[]>(DEFAULT_SLOTS);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -96,9 +98,11 @@ export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
   }, []);
 
   const tabs: Array<{ id: WorkstationTab; label: string; icon: React.ReactNode }> = [
+    { id: "live", label: "LIVE", icon: <Radar className="w-3.5 h-3.5" /> },
     { id: "desk", label: "DESK", icon: <CandlestickChart className="w-3.5 h-3.5" /> },
     { id: "lab", label: "LAB", icon: <FlaskConical className="w-3.5 h-3.5" /> },
     { id: "analyst", label: "ANALYST", icon: <Radio className="w-3.5 h-3.5" /> },
+    { id: "bridge", label: "BRIDGE", icon: <Webhook className="w-3.5 h-3.5" /> },
   ];
 
   return (
@@ -155,7 +159,7 @@ export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
             FOCUS · {focusSymbol} {focused?.price != null ? focused.price.toFixed(Math.min(focused.decimals, 2)) : ""}
           </span>
           <span className="chip hidden md:inline-block">
-            {marketRows.length} MARKETS · 7 TIMEFRAMES
+            {marketRows.length} MARKETS · 8 TIMEFRAMES
           </span>
           <span className="chip lg:hidden">{tab.toUpperCase()}</span>
         </div>
@@ -172,11 +176,13 @@ export function Workstation({ sessionEmail }: { sessionEmail: string | null }) {
           />
         </div>
         <div className="min-h-0 flex flex-col">
+          {tab === "live" && <LivePanel focusSymbol={focusSymbol} symbols={symbolOptions} onFocus={onFocus} />}
           {tab === "desk" && (
             <DeskPanel slots={slots} onSlotsChange={setSlots} symbols={symbolOptions} focusSymbol={focusSymbol} onFocus={onFocus} />
           )}
           {tab === "lab" && <LabPanel selectedRunId={selectedRunId} onSelectRun={setSelectedRunId} />}
           {tab === "analyst" && <AnalystPanel focusSymbol={focusSymbol} />}
+          {tab === "bridge" && <BridgePanel focusSymbol={focusSymbol} />}
         </div>
         <div className="hidden xl:flex min-h-0">
           <RightSidebar

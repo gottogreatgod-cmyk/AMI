@@ -93,6 +93,30 @@ Adds `runs: Array<{ id, symbol, tf, status, trades, profitFactor, tStat, netRetu
 ### `GET /api/signals?symbol=`
 `{ symbol, states: Array<{ ...SignalState, strategyId, isStarter }>, generatedAt }` — the user's strategies evaluated on the newest closed bar for that market (bias, HTF gate state, ATR%, RSI, Donchian bounds, as-of). Cached 60s.
 
+## SMC analysis
+
+### `GET /api/smc?symbol=XAUUSD%3DX&tf=5m&days=30&pivotLength=3`
+
+Authenticated, read-only snapshot calculated from closed bars in the unified provider. Returns confirmed structure, recent sweep, active FVG/OB zones, setup lifecycle, gross R summary, and data-quality provenance. Historical signal vectors are not returned.
+
+## TradingView bridge
+
+### `GET|POST|DELETE /api/tv/token`
+
+All methods require a signed-in AMI session.
+
+- `GET`: connection configured state and timestamps; never returns the secret.
+- `POST`: rotates/creates a 256-bit random per-user secret and returns the raw token once. Only SHA-256 is persisted.
+- `DELETE`: revokes the current token.
+
+### `POST /api/tv/webhook`
+
+TradingView alert ingress, authenticated by the per-user token in the JSON body. Body limit 16 KB; event names are allow-listed; events are mapped to the token owner and written to SQLite with per-user idempotency.
+
+### `GET /api/tv/webhook?limit=50&symbol=XAUUSD%3DX&event=SWEEP`
+
+Authenticated event tape for the current user only. Limit is capped at 200.
+
 ## Analyst
 
 ### `GET /api/analyst?tz={minutes}` (cached ~5min, poll 60s)

@@ -18,6 +18,15 @@ import {
 } from "lightweight-charts";
 import type { Bar } from "@/lib/engine/types";
 
+export interface ChartPriceLevel {
+  id: string;
+  price: number;
+  title: string;
+  color: string;
+  lineStyle?: 0 | 1 | 2 | 3 | 4;
+  lineWidth?: 1 | 2 | 3 | 4;
+}
+
 export interface ChartMarker {
   time: number; // ms epoch
   position: "aboveBar" | "belowBar";
@@ -46,12 +55,14 @@ const THEME = {
 export function MiniChart({
   bars,
   markers,
+  levels,
   height,
   decimals = 2,
   chartId,
 }: {
   bars: Bar[];
   markers?: ChartMarker[];
+  levels?: ChartPriceLevel[];
   height?: number | string;
   decimals?: number;
   chartId?: string;
@@ -61,6 +72,7 @@ export function MiniChart({
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markersRef = useRef<ReturnType<typeof createSeriesMarkers<Time>> | null>(null);
+  const priceLinesRef = useRef<Array<ReturnType<ISeriesApi<"Candlestick">["createPriceLine"]>>>([]);
   const [ready, setReady] = useState(false);
 
   // create once
@@ -144,6 +156,26 @@ export function MiniChart({
       markersRef.current.setMarkers([]);
     }
   }, [bars, markers, ready]);
+
+  // Price levels are visual guides only. They are recreated when the selected
+  // setup changes and are removed with the chart instance on unmount.
+  useEffect(() => {
+    const candle = candleRef.current;
+    if (!candle || !ready) return;
+    for (const line of priceLinesRef.current) candle.removePriceLine(line);
+    priceLinesRef.current = (levels ?? [])
+      .filter((level) => Number.isFinite(level.price))
+      .map((level) =>
+        candle.createPriceLine({
+          price: level.price,
+          color: level.color,
+          lineWidth: level.lineWidth ?? 1,
+          lineStyle: level.lineStyle ?? 2,
+          axisLabelVisible: true,
+          title: level.title,
+        })
+      );
+  }, [levels, ready]);
 
   return (
     <div className="relative w-full h-full min-h-[160px]" data-chart={chartId ?? "mini"}>

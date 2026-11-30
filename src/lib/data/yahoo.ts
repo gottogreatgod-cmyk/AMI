@@ -11,6 +11,7 @@ import { Limiter, sleep } from "./cache";
 // ---------------------------------------------------------------------------
 
 export const YAHOO_INTERVALS: Partial<Record<Timeframe, string>> = {
+  "5m": "5m",
   "15m": "15m",
   "1h": "1h",
   "1d": "1d",
@@ -18,6 +19,7 @@ export const YAHOO_INTERVALS: Partial<Record<Timeframe, string>> = {
 };
 
 export const YAHOO_MAX_DAYS: Partial<Record<Timeframe, number>> = {
+  "5m": 60,
   "15m": 60,
   "1h": 730,
   "1d": 4000,

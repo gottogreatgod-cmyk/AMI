@@ -17,7 +17,7 @@ Live OHLC is streamed **per run** from public exchange feeds. There are no datas
 | AVAXUSDT | Avalanche | crypto | Binance Spot | 24/7 | 4 + 3 bps | 0.5% |
 | LINKUSDT | Chainlink | crypto | Binance Spot | 24/7 | 4 + 3 bps | 0.5% |
 | SUIUSDT | Sui | crypto | Binance Spot | 24/7 | 4 + 3 bps | 0.5% |
-| PAXGUSDT | Gold (PAXG, 1 troy oz token) | crypto | Binance Spot | 24/7 | 4 + 3 bps | 0.5% |
+| PAXGUSDT | Gold (PAXG, 1 troy oz token) | crypto | Binance Spot | 24/7 | 4 + 3 bps | 0.5% |\n| XAUUSD=X | Gold spot indicative (proposed Yahoo mapping; verify availability) | forex | Yahoo | Mon–Fri (assumed) | 0.8 + 1.2 bps | 1% |
 | NQ=F | E-mini Nasdaq-100 (continuous) | futures | CME via Yahoo | Globex | 0.5 + 0.7 bps | 1% |
 | GC=F | Gold futures (continuous) | futures | COMEX via Yahoo | Globex | 0.5 + 0.7 bps | 1% |
 | ^VIX | CBOE VIX index | index | CBOE via Yahoo | index hours | 2 + 2 bps | 2% |
@@ -36,7 +36,7 @@ Notes:
 
 | Timeframe | Binance (crypto) | Yahoo (futures/forex/index) |
 |---|---|---|
-| 15m | native | native, **≈ 60 days max** |
+| 5m | native | native, proposed **≈ 60 days max** (verify availability per symbol) |\n| 15m | native | native, **≈ 60 days max** |
 | 45m | aggregated from 15m (Binance has no 45m kline) | aggregated from 15m (60d cap) |
 | 1h | native | native, **≈ 730 days max** |
 | 3h | aggregated from 1h (causal) | aggregated from 1h (730d cap) |
@@ -46,7 +46,7 @@ Notes:
 
 Bar budgets: default **30,000 bars per market** per fetch; the 3-year deep reruns use an explicit extended budget of **130,000 bars** (3y of 15m ≈ 105k bars). Higher timeframes need only a fraction.
 
-These caps are surfaced, not hidden: a 3-year 15m run on EUR/USD returns `PROVIDER_LIMIT` with a note ("Yahoo 15m intraday cap ≈ 60 days"), and the run proceeds over the 60 days that exist — the verdict explains that the sample is short.
+The XAUUSD=X mapping is an unverified proposal in this build. It must return valid closed candles in the deployed provider before the profile can be called supported. These caps are surfaced, not hidden: a 3-year 15m run on EUR/USD returns `PROVIDER_LIMIT` with a note ("Yahoo 15m intraday cap ≈ 60 days"), and the run proceeds over the 60 days that exist — the verdict explains that the sample is short.
 
 ## Causal resampling (`src/lib/data/resample.ts`)
 

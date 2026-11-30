@@ -1,0 +1,277 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0
+// https://mozilla.org/MPL/2.0/
+//
+// AMI Bias Engine — TradingView mirror of the AMI unified quant engine.
+// Signals on confirmed bars; strategy orders are processed at the next bar's open.
+// Donchian and TS-momentum presets plus non-repainting higher-timeframe bias.
+// ATR stop / trail, risk sizing, what-if levels, dashboard and per-user AMI alerts.
+//
+// Research and paper strategy only. No broker integration or live-order routing.
+// Past results do not predict future performance.
+
+//@version=6
+strategy("AMI Bias Engine", shorttitle = "AMI", overlay = true,
+     initial_capital = 10000, currency = currency.NONE,
+     default_qty_type = strategy.fixed, pyramiding = 0,
+     commission_type = strategy.commission.percent, commission_value = 0.06,
+     slippage = 0, process_orders_on_close = false, calc_on_every_tick = false,
+     max_lines_count = 60, max_labels_count = 200, max_bars_back = 500)
+
+// ───────────────────────────── Inputs ─────────────────────────────
+grpP = "Preset (overrides the fields below unless Custom)"
+preset = input.string("Custom", "Preset",
+     options = ["Donchian 1D trail (3×)", "4H Donchian trend rider", "TS momentum + trail", "Custom"], group = grpP,
+     tooltip = "Donchian 1D requires a 1D chart. The 4H trend rider requires a 4H chart. Select Custom to define other chart timeframes.")
+
+grpE = "Entry (Custom)"
+cEntry  = input.string("Donchian break", "Entry rule", options = ["Donchian break", "TS momentum"], group = grpE)
+cDcLen  = input.int(20, "Donchian lookback", minval = 2, maxval = 500, group = grpE)
+cEmaLen = input.int(200, "EMA regime filter (0 = off)", minval = 0, maxval = 500, group = grpE)
+cMomLen = input.int(90, "Momentum lookback", minval = 2, maxval = 500, group = grpE)
+dirMode = input.string("Both", "Direction", options = ["Both", "Long only", "Short only"], group = grpE)
+
+grpH = "Higher-timeframe bias (Custom)"
+cHtfTf   = input.timeframe("W", "Bias timeframe", group = grpH)
+cHtfType = input.string("EMA trend", "Bias type", options = ["EMA trend", "Momentum sign", "Donchian mid", "Off"], group = grpH)
+cHtfFast = input.int(10, "Fast", minval = 2, group = grpH)
+cHtfSlow = input.int(30, "Slow / lookback", minval = 2, group = grpH)
+
+grpR = "Risk & exits (Custom)"
+cAtrLen   = input.int(14, "ATR period", minval = 2, group = grpR)
+cStopAtr  = input.float(3.0, "Stop × ATR", minval = 0.1, step = 0.1, group = grpR)
+cTrailAtr = input.float(3.0, "Trail × ATR (0 = off)", minval = 0, step = 0.1, group = grpR)
+cTakeR    = input.float(0, "Fixed target in R (0 = none)", minval = 0, step = 0.5, group = grpR)
+riskPct   = input.float(1.0, "Risk per trade %", minval = 0.05, maxval = 10, step = 0.05, group = grpR)
+levCap    = input.float(3.0, "Leverage cap", minval = 0.1, maxval = 50, step = 0.5, group = grpR)
+
+grpV = "Visuals & alerts"
+showWhatIf = input.bool(true, "Draw what-if trigger / stop / R lines", group = grpV)
+showTable  = input.bool(true, "Show dashboard", group = grpV)
+showBg     = input.bool(true, "Tint background by HTF bias", group = grpV)
+tablePos   = input.string("Top right", "Dashboard position", options = ["Top right", "Bottom right", "Top left", "Bottom left"], group = grpV)
+amiSymbol  = input.string("", "AMI symbol override (e.g. PAXGUSDT, GC=F)", group = grpV,
+     tooltip = "Leave empty to send the TradingView ticker. Set it when the names differ so AMI can match its instrument registry.")
+sendWebhook = input.bool(true, "Send alerts to AMI", group = grpV)
+hookToken  = input.string("", "Per-user AMI webhook token", group = grpV,
+     tooltip = "Generate this in AMI → BRIDGE. Paste the 64-character one-time secret here. The app stores only its SHA-256 hash. Never share the secret.")
+
+// ───────────────────────────── Resolve preset ─────────────────────────────
+isC = preset == "Custom"
+isR = preset == "4H Donchian trend rider"
+isM = preset == "TS momentum + trail"
+
+entryKind = isC ? cEntry   : isM ? "TS momentum" : "Donchian break"
+dcLen     = isC ? cDcLen   : isR ? 40 : 20
+emaLen    = isC ? cEmaLen  : isM ? 100 : 200
+momLen    = isC ? cMomLen  : 90
+htfTf     = isC ? cHtfTf   : isR ? "D" : "W"
+htfType   = isC ? cHtfType : isM ? "Momentum sign" : "EMA trend"
+htfFast   = isC ? cHtfFast : isR ? 50 : 10
+htfSlow   = isC ? cHtfSlow : isR ? 200 : isM ? 20 : 30
+atrLen    = isC ? cAtrLen  : 14
+stopAtr   = isC ? cStopAtr : isR ? 2.5 : 3.0
+trailAtr  = isC ? cTrailAtr: isR ? 2.5 : 3.0
+takeR     = isC ? cTakeR   : 0.0
+momFlipExit = entryKind == "TS momentum"
+
+if preset == "Donchian 1D trail (3×)" and not timeframe.isdaily
+    runtime.error("The Donchian 1D preset requires a 1D chart. Select Custom to use another timeframe.")
+if preset == "4H Donchian trend rider" and timeframe.in_seconds() != 4 * 60 * 60
+    runtime.error("The 4H Donchian trend rider requires a 4H chart. Select Custom to use another timeframe.")
+if timeframe.in_seconds(htfTf) <= timeframe.in_seconds() and htfType != "Off"
+    runtime.error("Bias timeframe (" + htfTf + ") must be higher than the chart timeframe. Pick a lower chart timeframe or a higher bias timeframe.")
+
+// ───────────────────────────── HTF bias (non-repainting) ─────────────────────────────
+f_bias(string _type, int _fast, int _slow) =>
+    float ef  = ta.ema(close, _fast)
+    float es  = ta.ema(close, _slow)
+    float mom = close - close[_slow]
+    float mid = (ta.highest(high, _slow)[1] + ta.lowest(low, _slow)[1]) / 2
+    float v = _type == "EMA trend" ? ef - es : _type == "Momentum sign" ? mom : close - mid
+    na(v) ? 0 : math.sign(v)
+
+// [1] + lookahead_on = the last fully closed HTF bar, identical in history and realtime
+int htfBias = htfType == "Off" ? 0 : int(request.security(syminfo.tickerid, htfTf, f_bias(htfType, htfFast, htfSlow)[1], lookahead = barmerge.lookahead_on))
+bool gateLong  = htfType == "Off" or htfBias == 1
+bool gateShort = htfType == "Off" or htfBias == -1
+
+// ───────────────────────────── Series ─────────────────────────────
+float atrV = ta.atr(atrLen)
+float dcU  = ta.highest(high, dcLen)[1]
+float dcL  = ta.lowest(low, dcLen)[1]
+float emaV = ta.ema(close, math.max(emaLen, 1))
+float mom  = close - close[momLen]
+bool  useEma = emaLen > 0 and not na(emaV)
+
+bool allowL = dirMode != "Short only"
+bool allowS = dirMode != "Long only"
+
+// Entry rule — mirrors the AMI Donchian and TS-momentum starter families.
+bool rawL = false
+bool rawS = false
+if entryKind == "Donchian break"
+    rawL := not na(dcU) and close > dcU and (not useEma or close >= emaV)
+    rawS := not na(dcL) and close < dcL and (not useEma or close <= emaV)
+else
+    bool trendOkL = not useEma or close > emaV
+    bool trendOkS = not useEma or close < emaV
+    rawL := not na(mom) and mom > 0 and trendOkL
+    rawS := not na(mom) and mom < 0 and trendOkS
+
+int sig = allowL and rawL ? 1 : allowS and rawS ? -1 : 0
+bool longSig  = sig == 1 and gateLong
+bool shortSig = sig == -1 and gateShort
+
+// ───────────────────────────── Webhook helpers ─────────────────────────────
+f_tf_label() =>
+    string tfOut = timeframe.period
+    if timeframe.isintraday
+        int minutes = timeframe.multiplier
+        tfOut := minutes == 60 ? "1h" : minutes == 180 ? "3h" : minutes == 240 ? "4h" : str.tostring(minutes) + "m"
+    else if timeframe.isdaily
+        tfOut := str.tostring(timeframe.multiplier) + "d"
+    else if timeframe.isweekly
+        tfOut := str.tostring(timeframe.multiplier) + "w"
+    else if timeframe.ismonthly
+        tfOut := str.tostring(timeframe.multiplier) + "M"
+    tfOut
+
+f_json(string _event, int _dir, float _px, float _stop, string _extra) =>
+    string symbolOut = amiSymbol == "" ? syminfo.ticker : amiSymbol
+    "{\"v\":1,\"token\":\"" + hookToken + "\",\"event\":\"" + _event +
+     "\",\"eventKey\":\"" + symbolOut + ":" + f_tf_label() + ":" + str.tostring(time_close) + ":" + _event + ":" + str.tostring(_dir) +
+     "\",\"symbol\":\"" + symbolOut + "\",\"tvTicker\":\"" + syminfo.tickerid +
+     "\",\"tf\":\"" + f_tf_label() + "\",\"preset\":\"" + preset +
+     "\",\"dir\":" + str.tostring(_dir) + ",\"price\":" + str.tostring(_px) +
+     ",\"stop\":" + (na(_stop) ? "null" : str.tostring(_stop)) +
+     ",\"htfBias\":" + str.tostring(htfBias) + ",\"atr\":" + str.tostring(atrV) +
+     ",\"barTime\":" + str.tostring(time_close) + _extra + "}"
+
+f_send(string payload) =>
+    if sendWebhook and str.length(hookToken) == 64
+        alert(payload, alert.freq_once_per_bar_close)
+
+// ───────────────────────────── Position engine ─────────────────────────────
+var float stopDistQ  = na
+var float stopPx     = na
+var float entryPx    = na
+var float riskPerU   = na
+var int   lastDir    = 0
+
+int posDir = strategy.position_size > 0 ? 1 : strategy.position_size < 0 ? -1 : 0
+// Detect fills that happened at this bar's open (orders from the previous close).
+if posDir != 0 and lastDir != posDir
+    entryPx  := strategy.position_avg_price
+    stopPx   := entryPx - posDir * stopDistQ
+    riskPerU := stopDistQ
+    f_send(f_json("ENTRY", posDir, entryPx, stopPx, ""))
+if posDir == 0 and lastDir != 0
+    f_send(f_json("EXIT", lastDir, close, na, ""))
+    stopPx := na
+    entryPx := na
+lastDir := posDir
+
+// Close-of-bar decisions.
+if posDir != 0
+    // Trailing stop tightens only, from closed-bar data.
+    if trailAtr > 0 and not na(atrV)
+        float cand = close - posDir * atrV * trailAtr
+        stopPx := posDir == 1 ? math.max(stopPx, cand) : math.min(stopPx, cand)
+    bool flip = momFlipExit and ((posDir == 1 and mom < 0) or (posDir == -1 and mom > 0))
+    bool opp  = (posDir == 1 and sig == -1) or (posDir == -1 and sig == 1)
+    if flip or opp
+        strategy.close_all(comment = flip ? "mom flip" : "opposite")
+        f_send(f_json("EXIT_SIGNAL", posDir, close, stopPx, ",\"reason\":\"" + (flip ? "momentum-flip" : "opposite") + "\""))
+
+if posDir == 0 and (longSig or shortSig) and not na(atrV)
+    int d = longSig ? 1 : -1
+    stopDistQ := math.max(atrV * stopAtr, close * 1e-6)
+    float eq   = strategy.equity
+    float qRisk = eq * riskPct / 100 / stopDistQ
+    float qCap  = eq * levCap / close
+    float q     = math.min(qRisk, qCap)
+    strategy.entry(d == 1 ? "L" : "S", d == 1 ? strategy.long : strategy.short, qty = q)
+    float provStop = close - d * stopDistQ
+    strategy.exit(d == 1 ? "XL" : "XS", from_entry = d == 1 ? "L" : "S", stop = provStop,
+         limit = takeR > 0 ? close + d * stopDistQ * takeR : na, comment_loss = "stop", comment_profit = "target")
+    f_send(f_json("SIGNAL", d, close, close - d * stopDistQ,
+         ",\"qty\":" + str.tostring(q) + ",\"capBound\":" + (qCap < qRisk ? "true" : "false")))
+
+// Protective orders (stop checked intrabar by the broker emulator; target only if set).
+if posDir != 0 and not na(stopPx)
+    float tgt = takeR > 0 ? entryPx + posDir * riskPerU * takeR : na
+    strategy.exit(posDir == 1 ? "XL" : "XS", from_entry = posDir == 1 ? "L" : "S", stop = stopPx, limit = tgt,
+         comment_loss = trailAtr > 0 ? "trail" : "stop", comment_profit = "target")
+
+if htfBias != htfBias[1] and barstate.isconfirmed
+    f_send(f_json("BIAS", htfBias, close, na, ""))
+
+// ───────────────────────────── Drawings ─────────────────────────────
+plot(entryKind == "Donchian break" ? dcU : na, "Donchian upper", color.new(color.teal, 40), 1, plot.style_stepline)
+plot(entryKind == "Donchian break" ? dcL : na, "Donchian lower", color.new(color.maroon, 40), 1, plot.style_stepline)
+plot(useEma ? emaV : na, "EMA regime", color.new(color.orange, 20), 2)
+plot(posDir != 0 ? stopPx : na, "Stop / trail", posDir == 1 ? color.red : color.lime, 2, plot.style_linebr)
+plot(posDir != 0 ? entryPx : na, "Entry", color.new(color.gray, 30), 1, plot.style_linebr)
+
+bgcolor(showBg ? (htfBias == 1 ? color.new(color.green, 92) : htfBias == -1 ? color.new(color.red, 92) : na) : na, title = "HTF bias")
+
+plotshape(longSig and posDir == 0,  "Long signal",  shape.triangleup,   location.belowbar, color.lime, size = size.small, text = "L")
+plotshape(shortSig and posDir == 0, "Short signal", shape.triangledown, location.abovebar, color.red,  size = size.small, text = "S")
+plotshape(sig == 1 and not gateLong and posDir == 0,   "Blocked long",  shape.xcross, location.belowbar, color.new(color.gray, 30), size = size.tiny)
+plotshape(sig == -1 and not gateShort and posDir == 0, "Blocked short", shape.xcross, location.abovebar, color.new(color.gray, 30), size = size.tiny)
+
+// What-if: trigger, planned stop and R ladder for the next trade in the bias direction.
+var line[] wl = array.new<line>()
+var label[] wlab = array.new<label>()
+f_hline(float y, color c, string txt, line.style_type st) =>
+    array.push(wl, line.new(bar_index - 3, y, bar_index + 12, y, color = c, style = st, width = 1))
+    array.push(wlab, label.new(bar_index + 12, y, txt, style = label.style_label_left, color = color.new(c, 85), textcolor = c, size = size.small))
+
+if barstate.islast and showWhatIf
+    for l in wl
+        line.delete(l)
+    for b in wlab
+        label.delete(b)
+    array.clear(wl)
+    array.clear(wlab)
+    float sd = atrV * stopAtr
+    if posDir == 0 and entryKind == "Donchian break" and not na(sd)
+        if allowL and htfBias >= 0 and not na(dcU)
+            float trig = math.max(dcU, useEma ? emaV : dcU)
+            f_hline(trig, color.lime, "Long trigger (close >) " + str.tostring(trig, format.mintick) + (htfBias == 0 ? "  [bias neutral]" : ""), line.style_dashed)
+            f_hline(trig - sd, color.red, "its stop  −1R", line.style_dotted)
+            for k = 1 to 3
+                f_hline(trig + k * sd, color.new(color.lime, 40), "+" + str.tostring(k) + "R", line.style_dotted)
+        if allowS and htfBias <= 0 and not na(dcL)
+            float trigS = math.min(dcL, useEma ? emaV : dcL)
+            f_hline(trigS, color.red, "Short trigger (close <) " + str.tostring(trigS, format.mintick) + (htfBias == 0 ? "  [bias neutral]" : ""), line.style_dashed)
+            f_hline(trigS + sd, color.lime, "its stop  −1R", line.style_dotted)
+            for k = 1 to 3
+                f_hline(trigS - k * sd, color.new(color.red, 40), "+" + str.tostring(k) + "R", line.style_dotted)
+    if posDir != 0 and not na(riskPerU)
+        for k = 1 to 3
+            f_hline(entryPx + posDir * k * riskPerU, color.new(color.aqua, 30), "+" + str.tostring(k) + "R from entry", line.style_dotted)
+
+// ───────────────────────────── Dashboard ─────────────────────────────
+tbPos = tablePos == "Top right" ? position.top_right : tablePos == "Bottom right" ? position.bottom_right : tablePos == "Top left" ? position.top_left : position.bottom_left
+var table tb = table.new(tbPos, 2, 9, bgcolor = color.new(#0b0f14, 10), border_color = color.new(color.gray, 70), border_width = 1)
+
+f_row(int r, string k, string v, color c) =>
+    table.cell(tb, 0, r, k, text_color = color.gray, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, r, v, text_color = c, text_size = size.small, text_halign = text.align_right)
+
+if barstate.islast and showTable
+    string biasTxt = htfType == "Off" ? "off" : htfBias == 1 ? "BULL" : htfBias == -1 ? "BEAR" : "NEUTRAL"
+    color  biasCol = htfBias == 1 ? color.lime : htfBias == -1 ? color.red : color.silver
+    float distL = na(dcU) or na(atrV) ? na : (dcU - close) / atrV
+    float distS = na(dcL) or na(atrV) ? na : (close - dcL) / atrV
+    float openR = posDir != 0 and not na(riskPerU) ? (close - entryPx) * posDir / riskPerU : na
+    f_row(0, "AMI · " + preset, "", color.white)
+    f_row(1, "HTF bias (" + htfTf + ")", biasTxt, biasCol)
+    f_row(2, "Entry rule state", sig == 1 ? "LONG" : sig == -1 ? "SHORT" : "flat", sig == 1 ? color.lime : sig == -1 ? color.red : color.silver)
+    f_row(3, "Regime EMA" + (useEma ? str.tostring(emaLen) : ""), useEma ? (close > emaV ? "above" : "below") : "off", color.silver)
+    f_row(4, "ATR %", str.tostring(atrV / close * 100, "#.##") + "%", color.silver)
+    f_row(5, "To long / short trigger", entryKind == "Donchian break" ? str.tostring(distL, "#.#") + " / " + str.tostring(distS, "#.#") + " ATR" : "momentum " + (mom > 0 ? "+" : "−"), color.silver)
+    f_row(6, "Position", posDir == 1 ? "LONG" : posDir == -1 ? "SHORT" : "flat", posDir == 1 ? color.lime : posDir == -1 ? color.red : color.silver)
+    f_row(7, "Open R / stop", na(openR) ? "—" : str.tostring(openR, "#.##") + "R @ " + str.tostring(stopPx, format.mintick), na(openR) ? color.silver : openR >= 0 ? color.lime : color.red)
+    f_row(8, "Net / trades", str.tostring(strategy.netprofit / strategy.initial_capital * 100, "#.#") + "% / " + str.tostring(strategy.closedtrades), strategy.netprofit >= 0 ? color.lime : color.red)

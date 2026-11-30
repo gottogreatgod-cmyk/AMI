@@ -15,6 +15,9 @@ interface SignalsResponse {
     strategyName: string;
     tf: string;
     bias: string | null;
+    rawBias?: string | null;
+    gateBlocked?: boolean;
+    smc?: { activeSetups: number; activeFvgs: number; activeOrderBlocks: number; trend: number } | null;
     htfState: string;
     atrPct: number;
     rsi: number | null;
@@ -136,7 +139,10 @@ function SignalsTable({ data, loading, focusSymbol }: { data: SignalsResponse | 
           <Th>strategy</Th>
           <Th>sym</Th>
           <Th>tf</Th>
+          <Th>raw</Th>
           <Th>bias</Th>
+          <Th>gate</Th>
+          <Th>SMC</Th>
           <Th>htf gate</Th>
           <Th>atr%</Th>
           <Th>rsi</Th>
@@ -151,6 +157,7 @@ function SignalsTable({ data, loading, focusSymbol }: { data: SignalsResponse | 
             <Td className="max-w-[240px] truncate font-semibold">{s.strategyName}</Td>
             <Td>{focusSymbol}</Td>
             <Td>{s.tf}</Td>
+            <Td className="text-[#8193a3]">{s.rawBias ? s.rawBias.toUpperCase() : "—"}</Td>
             <Td>
               {s.bias ? (
                 <span className={s.bias === "long" ? "text-[#4bc39a]" : "text-[#ef777d]"}>{s.bias.toUpperCase()}</span>
@@ -158,6 +165,8 @@ function SignalsTable({ data, loading, focusSymbol }: { data: SignalsResponse | 
                 <span className="text-[#687e90]">flat</span>
               )}
             </Td>
+            <Td className={s.gateBlocked ? "text-[#e7b86d]" : "text-[#687e90]"}>{s.gateBlocked ? "BLOCKED" : "PASS"}</Td>
+            <Td className="text-[#8193a3]">{s.smc ? `${s.smc.activeSetups} / ${s.smc.activeFvgs} FVG` : "—"}</Td>
             <Td className="text-[#8193a3]">{s.htfState}</Td>
             <Td>{s.atrPct.toFixed(2)}</Td>
             <Td>{s.rsi != null ? s.rsi.toFixed(1) : "—"}</Td>

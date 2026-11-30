@@ -81,6 +81,24 @@ Every starter strategy declares an `htf` filter, so every run is backed by a hig
 
 Causality: at a decision time T (the signal bar's close), the engine binary-searches the last HTF bar whose **close time ≤ T**. HTF buckets close at their last constituent bar's close, so Friday-short buckets and Monday data cannot leak backwards. If HTF data cannot be loaded, the run proceeds but the review records that entries were **not** gated — visible, not silent.
 
+## SMC entry family
+
+The optional `smc-setup` entry family is implemented in `src/lib/engine/smc.ts` and consumed by the same `runBacktest()` path as the existing entries. It does not create a second portfolio engine.
+
+- External and internal swing points are only confirmed after the configured right-hand pivot bars have closed. The original pivot index is retained for display, but decisions occur only on the confirmation bar or later.
+- Equal-high / equal-low pools are created when two confirmed external pivots fall within the configured ATR-normalized tolerance. A sweep can target one of these pools or, when no eligible pool is active, the latest confirmed external swing.
+- A sweep requires a wick through a confirmed liquidity level and a close back through it.
+- A setup candidate requires a subsequent opposite-direction external structure break, a displacement candle meeting both the ATR-body and body/range thresholds, and a three-candle FVG.
+- The order block is the nearest opposing-colour candle in the configured lookback before displacement. An overlap filter is optional.
+- Premium/discount is measured from the latest confirmed external high/low midpoint. This is a deliberate, testable dealing-range approximation, not a claim that every ICT convention uses this range.
+- A retest is recorded when a later closed bar spans the selected FVG/overlap midpoint. The signal is queued and the portfolio engine fills at the next bar's open. If that next open has already crossed the structural stop, the entry is rejected.
+- The stop is beyond the sweep extreme plus/minus the configured ATR buffer. Risk sizing uses the actual next-open distance to that stop; the configured leverage cap remains in force. The fixed R target is anchored to the actual fill.
+- OHLC bars that touch both the structural stop and target are resolved stop-first by the canonical AMI backtester. Waiting setups can also be invalidated or expire; open setups have a maximum holding-bar exit.
+
+SMC snapshot metrics are descriptive gross per-setup outcomes over the scanned window. They are not substitutes for AMI's cost-aware portfolio metrics, split-sample check, liquidation model, or robustness verdict. The dashboard's setup list is capped for display, while the returned aggregate metrics use the full scan window.
+
+Session filters in the TypeScript scanner use fixed UTC windows (Asia 00:00–08:00, London 07:00–13:00, New York 13:00–21:00); these are not DST-aware. The Pine companion uses named TradingView time zones. Results can therefore differ around DST transitions.
+
 ## Metrics (`scoring.ts`)
 
 All computed net of costs unless stated:

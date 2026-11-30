@@ -103,7 +103,7 @@ export async function getBars(
     },
   };
 
-  const ttl = opts.days <= 2 ? 60_000 : opts.days <= 400 ? 300_000 : 900_000;
+  const ttl = opts.days <= 7 ? 60_000 : opts.days <= 400 ? 300_000 : 900_000;
   // weight ≈ 72 bytes per bar (JS object overhead) — keeps the shared cache
   // inside its memory budget during deep-history campaigns
   cacheSet(cacheKey, result, ttl, bars.length * 72 + 2_048);

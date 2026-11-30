@@ -20,10 +20,12 @@ export interface ChartSlot {
   tf: Timeframe;
 }
 
-const TFS: Timeframe[] = ["15m", "45m", "1h", "3h", "4h", "1d", "1w"];
+const TFS: Timeframe[] = ["5m", "15m", "45m", "1h", "3h", "4h", "1d", "1w"];
 
 function daysForTf(tf: Timeframe): number {
   switch (tf) {
+    case "5m":
+      return 5;
     case "15m":
     case "45m":
       return 10;
