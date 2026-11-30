@@ -60,6 +60,27 @@ describe("AMI SMC lifecycle", () => {
     expect(result.metrics.winRate).toBe(100);
   });
 
+  test("records an open setup as expired at its configured holding limit", () => {
+    const bars = bullishSweepRetestSeries();
+    bars[24] = candle(24, { o: 104, h: 105, l: 103, c: 104.5 });
+    const result = calculateSmc("XAUUSD=X", "5m", bars, {
+      pivotLength: 2,
+      minDisplacementAtr: 0.8,
+      minFvgAtr: 0.05,
+      stopBufferAtr: 0.1,
+      targetR: 2,
+      maxHoldingBars: 1,
+      sessionFilter: "any",
+    });
+
+    const setup = result.setups.find((row) => row.status === "EXPIRED" && row.entryIndex != null);
+    expect(setup).toBeDefined();
+    expect(setup?.entryIndex).toBe(23);
+    expect(setup?.resultR).not.toBeNull();
+    expect(result.metrics.triggered).toBe(1);
+    expect(result.metrics.expired).toBe(1);
+  });
+
   test("does not create a setup before a confirmed pivot exists", () => {
     const bars = Array.from({ length: 5 }, (_, i) => candle(i, {}));
     const result = calculateSmc("TEST", "5m", bars, { pivotLength: 3 });
