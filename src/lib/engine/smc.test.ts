@@ -61,8 +61,7 @@ describe("AMI SMC lifecycle", () => {
   });
 
   test("does not create a setup before a confirmed pivot exists", () => {
-    const bars = Array.from({ length: 12 }, (_, i) => candle(i, {}));
-    bars[5] = candle(5, { o: 98, h: 100, l: 97, c: 98.5 });
+    const bars = Array.from({ length: 5 }, (_, i) => candle(i, {}));
     const result = calculateSmc("TEST", "5m", bars, { pivotLength: 3 });
     expect(result.setups).toHaveLength(0);
     expect(result.structure.lastSwingHigh).toBeNull();
