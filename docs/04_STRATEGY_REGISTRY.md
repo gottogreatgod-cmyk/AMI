@@ -1,6 +1,6 @@
 # 04 — Strategy registry (the starter set)
 
-Five rule sets ship with the app, seeded per user by the **"Add starter strategies"** button on the empty desk. Four are research families worth measuring; one is a lesson with numbers attached, on purpose. Every rule set is a `StrategyConfig` (see `src/lib/engine/strategies.ts`) — the engine has no strategy-specific code.
+Six rule sets ship with the app, seeded per user by the **"Add starter strategies"** button on the empty desk. Four are research families worth measuring; one is a lesson with numbers attached, on purpose. Every rule set is a `StrategyConfig` (see `src/lib/engine/strategies.ts`) — the engine has no strategy-specific code.
 
 ---
 
@@ -76,6 +76,23 @@ Time-series momentum is the most robustly documented anomaly family across asset
 
 ---
 
+## 6. SMC Gold 5m — Sweep / MSS / FVG Retest — `smc-xauusd-5m-sweep-mss-fvg`
+
+| | |
+|---|---|
+| Family | smc |
+| Timeframe | 5m |
+| Direction | both |
+| Entry | confirmed external liquidity sweep → opposite swing break → displacement → three-candle FVG → midpoint retest |
+| Optional filters | opposite-candle order-block overlap; discount longs / premium shorts; session window |
+| Stop | beyond sweep extreme with ATR buffer |
+| Target | 2R from actual next-open fill |
+| Sizing | 0.5% risk from structural stop, 3× notional cap |
+| HTF gate | 1h EMA(20/50) directional alignment |
+
+This is a deliberately simple, auditable SMC baseline. The scanner exposes each lifecycle transition and retains invalidated/expired setups instead of treating every drawing as a trade. Its gross per-setup metrics are diagnostic only; canonical AMI runs include the instrument cost model and robustness scoring. The XAU/USD Yahoo provider symbol is proposed and must be verified. For a reproducible gold proxy, PAXGUSDT (24/7) or GC=F (session-gapped continuous futures) can be tested separately; they are not interchangeable with a broker's XAUUSD CFD.
+
+---
 ## Forks
 
 Every auto-review suggestion is a patch on these configs. "Fork & re-run" creates a child strategy (`key-fXXXX`, `parentKey` recorded, version+1, name carries the change like "— tf→4h, stop 2.9×ATR") and immediately re-runs it on the same market/timeframe/window, so a suggestion becomes a measured comparison, not an opinion. Fork lineage is visible on the desk; starters cannot be deleted (forks can).
