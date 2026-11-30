@@ -159,9 +159,10 @@ function percentDistance(price: number | null, level: number): string {
   return ((Math.abs(level - price) / price) * 100).toFixed(2) + "%";
 }
 function tfDays(tf: Timeframe): number {
-  if (tf === "5m" || tf === "15m" || tf === "45m") return 30;
-  if (tf === "1h" || tf === "3h") return 90;
-  if (tf === "4h") return 180;
+  if (tf === "5m") return 2;
+  if (tf === "15m" || tf === "45m") return 7;
+  if (tf === "1h" || tf === "3h") return 30;
+  if (tf === "4h") return 90;
   return 365;
 }
 
@@ -345,7 +346,9 @@ export function LivePanel({
             <>
               <div className="text-[8px] text-[#687e90]">Closest planned entries first · proximity is not a quality score or entry trigger</div>
               <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-1.5">
-                {radarPlans.map((plan) => (
+                {radarPlans.map((plan) => {
+                  const planDecimals = symbols.find((item) => item.symbol === plan.symbol)?.decimals ?? 2;
+                  return (
                   <button
                     key={plan.symbol + "-" + plan.id}
                     type="button"
@@ -357,15 +360,16 @@ export function LivePanel({
                       <span className={cn("rounded border px-1.5 py-0.5 text-[8px] font-bold", statusTone(plan.status))}>{statusLabel(plan.status)}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-1 mt-2 text-[8px]">
-                      <span className="text-[#687e90]">ENTRY <b className="block text-[#73a8e8] text-[10px] tnum">{fmtPrice(plan.entryPrice, decimals)}</b></span>
-                      <span className="text-[#687e90]">STOP <b className="block text-[#ef9a9e] text-[10px] tnum">{fmtPrice(plan.stopPrice, decimals)}</b></span>
-                      <span className="text-[#687e90]">TARGET <b className="block text-[#86d6b8] text-[10px] tnum">{fmtPrice(plan.targetPrice, decimals)}</b></span>
+                      <span className="text-[#687e90]">ENTRY <b className="block text-[#73a8e8] text-[10px] tnum">{fmtPrice(plan.entryPrice, planDecimals)}</b></span>
+                      <span className="text-[#687e90]">STOP <b className="block text-[#ef9a9e] text-[10px] tnum">{fmtPrice(plan.stopPrice, planDecimals)}</b></span>
+                      <span className="text-[#687e90]">TARGET <b className="block text-[#86d6b8] text-[10px] tnum">{fmtPrice(plan.targetPrice, planDecimals)}</b></span>
                     </div>
                     <div className="text-[8px] text-[#8193a3] mt-1">
                       {plan.distanceToEntryPct == null ? "distance n/a" : plan.distanceToEntryPct.toFixed(2) + "% from last close"} · {plan.marketName}
                     </div>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </>
           ) : (
