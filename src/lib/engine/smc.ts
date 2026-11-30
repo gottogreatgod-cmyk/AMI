@@ -116,20 +116,21 @@ function findOrderBlock(bars: Bar[], index: number, direction: SmcDirection, loo
   return null;
 }
 function buildMetrics(setups: SmcSetup[]): SmcMetrics {
-  const wins = setups.filter((s) => s.status === "TARGET_HIT");
-  const losses = setups.filter((s) => s.status === "STOP_HIT");
-  const completed = [...wins, ...losses];
+  const completed = setups.filter((s) => s.entryIndex != null && s.resultR != null);
+  const wins = completed.filter((s) => (s.resultR ?? 0) > 0);
+  const losses = completed.filter((s) => (s.resultR ?? 0) < 0);
   const winR = wins.reduce((sum, s) => sum + (s.resultR ?? 0), 0);
   const lossR = Math.abs(losses.reduce((sum, s) => sum + (s.resultR ?? 0), 0));
   const netR = completed.reduce((sum, s) => sum + (s.resultR ?? 0), 0);
   return {
     setups: setups.length,
-    triggered: setups.filter((s) => ["TRIGGERED", "OPEN", "TARGET_HIT", "STOP_HIT"].includes(s.status)).length,
-    wins: wins.length, losses: losses.length,
+    triggered: setups.filter((s) => s.triggerIndex != null).length,
+    wins: wins.length,
+    losses: losses.length,
     active: setups.filter((s) => ["WAITING", "TRIGGERED", "OPEN"].includes(s.status)).length,
     expired: setups.filter((s) => s.status === "EXPIRED").length,
     invalidated: setups.filter((s) => s.status === "INVALIDATED").length,
-    winRate: completed.length ? wins.length / completed.length * 100 : 0,
+    winRate: completed.length ? (wins.length / completed.length) * 100 : 0,
     profitFactor: lossR > 0 ? winR / lossR : winR > 0 ? 99 : 0,
     expectancyR: completed.length ? netR / completed.length : 0,
     averageWinR: wins.length ? winR / wins.length : 0,
