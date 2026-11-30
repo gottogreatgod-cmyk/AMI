@@ -35,6 +35,9 @@ jobs:
       - name: Generate Prisma client
         run: bun run db:generate
 
+      - name: Push Prisma schema to CI SQLite
+        run: bun run db:push
+
       - name: Test SMC lifecycle
         run: bun run test:smc
 
