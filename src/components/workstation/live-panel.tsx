@@ -188,7 +188,7 @@ export function LivePanel({
     return (analysis?.events ?? [])
       .filter((event) => important.has(event.type))
       .slice(-80)
-      .map((event) => {
+      .map((event): ChartMarker => {
         const bullish = event.direction === "bullish";
         const isStructure = event.type === "BOS" || event.type === "CHOCH";
         return {
