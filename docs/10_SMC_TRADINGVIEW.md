@@ -4,21 +4,21 @@
 
 The SMC extension adds a deterministic, closed-bar market-structure scanner and a separate TradingView Pine v6 strategy. It is a research/paper-trading feature. It does not connect to a broker, route orders, or arm live execution.
 
-The canonical portfolio backtester in \`src/lib/engine/backtest.ts\` remains the source of truth for AMI strategy research: next-open fills, configured per-instrument costs, ATR/structural risk sizing, liquidation modelling, conservative stop-before-target ordering, and the existing robustness scoring. TradingView's broker emulator is a chart-side companion and can differ on intrabar sequencing.
+The canonical portfolio backtester in `src/lib/engine/backtest.ts` remains the source of truth for AMI strategy research: next-open fills, configured per-instrument costs, ATR/structural risk sizing, liquidation modelling, conservative stop-before-target ordering, and the existing robustness scoring. TradingView's broker emulator is a chart-side companion and can differ on intrabar sequencing.
 
 ## Added files and integration points
 
 | Path | Purpose |
 |---|---|
-| \`src/lib/engine/smc.ts\` | Confirmed pivots, liquidity sweeps, BOS/CHoCH, MSS, displacement, FVG/OB zones, setup lifecycle and gross R statistics |
-| \`src/lib/engine/smc.test.ts\` | Deterministic lifecycle tests |
-| \`pine/ami_smc_engine.pine\` | Pine v6 overlay/strategy, drawings, dashboard, paper strategy orders and JSON alerts |
-| \`src/app/api/smc/route.ts\` | Authenticated read-only SMC snapshot |
-| \`src/app/api/tv/token/route.ts\` | Per-user TradingView webhook secret create/status/revoke |
-| \`src/app/api/tv/webhook/route.ts\` | Authenticated-by-secret webhook ingress and per-user event tape |
-| \`prisma/schema.prisma\` | TradingViewConnection and TradingViewEvent persistence |
+| `src/lib/engine/smc.ts` | Confirmed pivots, liquidity sweeps, BOS/CHoCH, MSS, displacement, FVG/OB zones, setup lifecycle and gross R statistics |
+| `src/lib/engine/smc.test.ts` | Deterministic lifecycle tests |
+| `pine/ami_smc_engine.pine` | Pine v6 overlay/strategy, drawings, dashboard, paper strategy orders and JSON alerts |
+| `src/app/api/smc/route.ts` | Authenticated read-only SMC snapshot |
+| `src/app/api/tv/token/route.ts` | Per-user TradingView webhook secret create/status/revoke |
+| `src/app/api/tv/webhook/route.ts` | Authenticated-by-secret webhook ingress and per-user event tape |
+| `prisma/schema.prisma` | TradingViewConnection and TradingViewEvent persistence |
 
-The strategy registry adds \`smc-xauusd-5m-sweep-mss-fvg\` as a conservative starting profile. It uses 5m XAUUSD, a 1h EMA(20/50) gate, 0.5% base risk, a structural sweep-extreme stop with an ATR buffer, and a 2R target. It is a test configuration, not a claim that the rules have an edge.
+The strategy registry adds `smc-xauusd-5m-sweep-mss-fvg` as a conservative starting profile. It uses 5m XAUUSD, a 1h EMA(20/50) gate, 0.5% base risk, a structural sweep-extreme stop with an ATR buffer, and a 2R target. It is a test configuration, not a claim that the rules have an edge.
 
 ## Scanner definitions
 
@@ -37,9 +37,9 @@ The TypeScript session filter currently uses explicit UTC windows (Asia 00:00–
 
 ## Data support
 
-The engine registry adds \`5m\` for Binance and Yahoo, and the \`XAUUSD=X\` Yahoo research symbol. Yahoo intraday coverage is limited; the 5m instrument profile is capped at approximately 60 days and the API reports provider coverage. Verify that the provider symbol is currently returning complete bars before relying on it.
+The engine registry adds `5m` for Binance and Yahoo, and the `XAUUSD=X` Yahoo research symbol. Yahoo intraday coverage is limited; the 5m instrument profile is capped at approximately 60 days and the API reports provider coverage. Verify that the provider symbol is currently returning complete bars before relying on it.
 
-\`XAUUSD=X\` is a provider research series, not a broker-specific CFD contract. Feed precision, point value, spread, commissions, and sessions vary by broker. The seeded 0.8 bps fee + 1.2 bps slippage is an initial research assumption and must be calibrated before comparing with a broker's TradingView chart. PAXGUSDT and GC=F remain separate gold proxies; their prices and trading sessions are not interchangeable.
+`XAUUSD=X` is a provider research series, not a broker-specific CFD contract. Feed precision, point value, spread, commissions, and sessions vary by broker. The seeded 0.8 bps fee + 1.2 bps slippage is an initial research assumption and must be calibrated before comparing with a broker's TradingView chart. PAXGUSDT and GC=F remain separate gold proxies; their prices and trading sessions are not interchangeable.
 
 ## API usage
 
@@ -47,21 +47,21 @@ All routes require an authenticated AMI session except webhook POST, which uses 
 
 ### SMC snapshot
 
-\`GET /api/smc?symbol=XAUUSD%3DX&tf=5m&days=30&pivotLength=3\`
+`GET /api/smc?symbol=XAUUSD%3DX&tf=5m&days=30&pivotLength=3`
 
 Returns structure, recent sweep, active FVG/OB zones, setup states, gross R summary, data-quality provenance and a research-only flag. The historical signal/stop vectors used by the backtester are intentionally omitted from the HTTP response.
 
 ### TradingView token
 
-- \`GET /api/tv/token\`: shows whether a secret is configured, its creation time, last-use time and revocation state. It never returns the secret.
-- \`POST /api/tv/token\`: rotates/creates a 256-bit random hex secret. Copy it immediately; only its SHA-256 digest is stored, so the raw token cannot be retrieved later.
-- \`DELETE /api/tv/token\`: revokes the current secret.
+- `GET /api/tv/token`: shows whether a secret is configured, its creation time, last-use time and revocation state. It never returns the secret.
+- `POST /api/tv/token`: rotates/creates a 256-bit random hex secret. Copy it immediately; only its SHA-256 digest is stored, so the raw token cannot be retrieved later.
+- `DELETE /api/tv/token`: revokes the current secret.
 
 ### Webhook
 
-Set the Pine input **Per-user AMI webhook token** to the secret returned by \`POST /api/tv/token\`. Configure a TradingView alert using **Any alert() function call** and the AMI Pine strategy. Point the alert to the deployment's \`/api/tv/webhook\` URL.
+Set the Pine input **Per-user AMI webhook token** to the secret returned by `POST /api/tv/token`. Configure a TradingView alert using **Any alert() function call** and the AMI Pine strategy. Point the alert to the deployment's `/api/tv/webhook` URL.
 
-Accepted event names include SIGNAL/ENTRY/EXIT/BIAS, SWEEP, BOS, CHOCH, MSS, FVG, ORDER_BLOCK, SETUP_CREATED, SETUP_TRIGGERED, TARGET_HIT, STOP_HIT, SETUP_EXPIRED and SETUP_INVALIDATED.
+Accepted event names include SIGNAL/ENTRY/EXIT/BIAS, SWEEP, EQUAL_HIGHS/EQUAL_LOWS, BOS, CHOCH, MSS, FVG, ORDER_BLOCK, FVG_TOUCHED/FVG_MITIGATED/FVG_INVALIDATED, OB_TOUCHED/OB_MITIGATED/OB_INVALIDATED, SETUP_CREATED, SETUP_TRIGGERED, TARGET_HIT, STOP_HIT, SETUP_EXPIRED and SETUP_INVALIDATED.
 
 The webhook:
 - enforces a 16 KB request cap and validates required numeric and string fields;
@@ -77,20 +77,20 @@ Do not paste the webhook secret into public screenshots, shared Pine source, Git
 
 The existing project scripts use Prisma SQLite. For an existing checkout, pull the feature branch, install dependencies, then run:
 
-\`\`\`bash
+```bash
 bun install
 bun run db:generate
 bun run db:push
 bun run test:smc
 bun run lint
 bun run build
-\`\`\`
+```
 
-The added SQL migration records the two new tables, but this repository's existing schema has historically been managed with \`prisma db push\`; do not assume that running only \`prisma migrate deploy\` initializes an empty database. Back up the SQLite file before changing a populated database.
+The added SQL migration records the two new tables, but this repository's existing schema has historically been managed with `prisma db push`; do not assume that running only `prisma migrate deploy` initializes an empty database. Back up the SQLite file before changing a populated database.
 
 ## TradingView installation
 
-1. Open \`pine/ami_smc_engine.pine\` in the repository and copy the complete source into TradingView Pine Editor.
+1. Open `pine/ami_smc_engine.pine` in the repository and copy the complete source into TradingView Pine Editor.
 2. Save it as **AMI SMC Bias Engine** and add it to a chart. The intended starting chart is your broker's XAUUSD 5m feed; confirm the symbol and point value are correct.
 3. Start with HTF bias = 1h EMA trend, fast 20 / slow 50; quant confirmation Off; session Any; OB overlap Off; premium/discount Off. Then add filters one at a time and measure the effect.
 4. For TradingView broker-emulator costs, calibrate Strategy Properties to the instrument and broker. The script has an initial 0.02% commission assumption per side, aligned only approximately with the seeded AMI XAUUSD research cost model.
@@ -104,5 +104,5 @@ The added SQL migration records the two new tables, but this repository's existi
 - TypeScript session filters are UTC windows and are not DST-aware; Pine named time zones are.
 - The public Yahoo 5m XAUUSD feed, historical coverage and precision must be verified on the deployed environment.
 - The SMC API's per-setup metrics are gross and do not replace strategy-level AMI net-of-costs runs, split-sample checks or robustness verdicts.
-- The Pine strategy supports a single active setup/position at a time. Multi-setup concurrency and cross-symbol portfolio risk remain AMI research-engine concerns.
+- The Pine strategy supports a single active setup/position at a time. It submits a paper market entry after the confirmed midpoint retest and, with `process_orders_on_close=false`, targets the next bar's open; the AMI scanner/backtester independently applies its canonical next-open fill. Multi-setup concurrency and cross-symbol portfolio risk remain AMI research-engine concerns.
 - No live broker integration, order routing or automatic execution is introduced.
