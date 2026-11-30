@@ -439,10 +439,13 @@ float sellSideLevel = not na(latestEqualLow) and not latestEqualLowSwept ? lates
 float buySideLevel = not na(latestEqualHigh) and not latestEqualHighSwept ? latestEqualHigh : lastExternalHigh
 bool useEqualLow = not na(latestEqualLow) and not latestEqualLowSwept
 bool useEqualHigh = not na(latestEqualHigh) and not latestEqualHighSwept
-bool sellSideSweep = barstate.isconfirmed and not na(sellSideLevel) and
+bool rawSellSideSweep = barstate.isconfirmed and not na(sellSideLevel) and
      (useEqualLow or lastExternalLowBar != lastSweptLowBar) and low < sellSideLevel - sweepPenetration and close > sellSideLevel
-bool buySideSweep = barstate.isconfirmed and not na(buySideLevel) and
+bool rawBuySideSweep = barstate.isconfirmed and not na(buySideLevel) and
      (useEqualHigh or lastExternalHighBar != lastSweptHighBar) and high > buySideLevel + sweepPenetration and close < buySideLevel
+// Do not infer a directional sweep when the same candle raids both sides.
+bool sellSideSweep = rawSellSideSweep and not rawBuySideSweep
+bool buySideSweep = rawBuySideSweep and not rawSellSideSweep
 
 if sellSideSweep
     pendingDirection := 1
@@ -486,8 +489,8 @@ bool bullDisplacement = not na(atrValue) and close > open and candleBody >= atrV
 bool bearDisplacement = not na(atrValue) and close < open and candleBody >= atrValue * minDisplacementAtr and candleBody / candleRange >= bodyRangeMin
 bool bullFvg = bar_index >= 2 and low > high[2] and low - high[2] >= atrValue * minFvgAtr
 bool bearFvg = bar_index >= 2 and high < low[2] and low[2] - high >= atrValue * minFvgAtr
-bool bullishMss = barstate.isconfirmed and pendingDirection == 1 and bar_index > nz(pendingSweepBar, bar_index) and not na(pendingBreakLevel) and close > pendingBreakLevel and bullDisplacement and bullFvg
-bool bearishMss = barstate.isconfirmed and pendingDirection == -1 and bar_index > nz(pendingSweepBar, bar_index) and not na(pendingBreakLevel) and close < pendingBreakLevel and bearDisplacement and bearFvg
+bool bullishMss = barstate.isconfirmed and pendingDirection == 1 and bar_index > nz(pendingSweepBar, bar_index) and externalBullBreak and bullDisplacement and bullFvg
+bool bearishMss = barstate.isconfirmed and pendingDirection == -1 and bar_index > nz(pendingSweepBar, bar_index) and externalBearBreak and bearDisplacement and bearFvg
 
 if (bullishMss or bearishMss) and setupState == 0 and sessionOk
     bool bull = bullishMss
