@@ -6,10 +6,11 @@
 // before targets; liquidation is modelled against leverage.
 // ---------------------------------------------------------------------------
 
-export const TIMEFRAMES = ["15m", "45m", "1h", "3h", "4h", "1d", "1w"] as const;
+export const TIMEFRAMES = ["5m", "15m", "45m", "1h", "3h", "4h", "1d", "1w"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
 export const TF_MS: Record<Timeframe, number> = {
+  "5m": 5 * 60_000,
   "15m": 15 * 60_000,
   "45m": 45 * 60_000,
   "1h": 60 * 60_000,
@@ -20,13 +21,14 @@ export const TF_MS: Record<Timeframe, number> = {
 };
 
 export const TF_RANK: Record<Timeframe, number> = {
-  "15m": 1,
-  "45m": 2,
-  "1h": 3,
-  "3h": 4,
-  "4h": 5,
-  "1d": 6,
-  "1w": 7,
+  "5m": 1,
+  "15m": 2,
+  "45m": 3,
+  "1h": 4,
+  "3h": 5,
+  "4h": 6,
+  "1d": 7,
+  "1w": 8,
 };
 
 /** A closed OHLCV bar. `t` is open time (ms epoch UTC), `ct` close time. */
@@ -47,7 +49,9 @@ export interface Bar {
 export type Direction = "long" | "short" | "both";
 
 export interface EntryRule {
-  kind: "donchian-break" | "rsi-extreme" | "ts-momentum" | "bb-extreme";
+  kind: "donchian-break" | "rsi-extreme" | "ts-momentum" | "bb-extreme" | "smc-setup";
+  /** Parameters for the causal SMC entry family. */
+  smc?: SmcConfig;
   /** lookback in bars of the trading timeframe */
   lookback: number;
   /** extra params by kind */
