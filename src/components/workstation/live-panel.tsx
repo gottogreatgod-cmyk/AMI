@@ -108,6 +108,34 @@ interface SignalsResponse {
   generatedAt: number;
 }
 
+interface RadarPlan {
+  id: string;
+  direction: "bullish" | "bearish";
+  status: "WAITING" | "TRIGGERED" | "OPEN";
+  entryPrice: number;
+  stopPrice: number;
+  targetPrice: number;
+  distanceToEntryPct: number | null;
+}
+interface RadarItem {
+  symbol: string;
+  name: string;
+  trend: -1 | 0 | 1;
+  activeSetups: RadarPlan[];
+  activeFvgs: number;
+  activeOrderBlocks: number;
+  dataQuality: { coverage: string; bars: number };
+  error: string | null;
+}
+interface RadarResponse {
+  timeframe: Timeframe;
+  items: RadarItem[];
+  activeSetups: number;
+  scanned: number;
+  failed: number;
+  generatedAt: number;
+}
+
 function trendText(value: number): string {
   return value > 0 ? "BULLISH" : value < 0 ? "BEARISH" : "NEUTRAL";
 }
@@ -158,6 +186,7 @@ export function LivePanel({
   const candles = usePolling<CandlesResponse>(candlesUrl, 30_000);
   const signals = usePolling<SignalsResponse>(signalsUrl, 30_000);
   const markets = usePolling<MarketsResponse>("/api/markets", 30_000);
+  const radar = usePolling<RadarResponse>("/api/opportunities?tf=" + tf, 30_000);
 
   const analysis = smc.data?.analysis;
   const market = markets.data?.markets.find((item) => item.symbol === focusSymbol);
@@ -176,6 +205,17 @@ export function LivePanel({
   const recentSetups = useMemo(
     () => (analysis?.setups ?? []).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 8),
     [analysis?.setups]
+  );
+  const radarPlans = useMemo(
+    () => (radar.data?.items ?? [])
+      .flatMap((item) => item.activeSetups.map((setup) => ({ ...setup, symbol: item.symbol, marketName: item.name, trend: item.trend })))
+      .sort((a, b) => {
+        const rank = (status: RadarPlan["status"]) => status === "WAITING" ? 0 : status === "TRIGGERED" ? 1 : 2;
+        return rank(a.status) - rank(b.status) ||
+          (a.distanceToEntryPct ?? Number.POSITIVE_INFINITY) - (b.distanceToEntryPct ?? Number.POSITIVE_INFINITY);
+      })
+      .slice(0, 10),
+    [radar.data]
   );
   // Only active plans appear in the waiting queue. If none are active, the
   // detail pane may still show the latest closed setup for audit context.
@@ -241,7 +281,7 @@ export function LivePanel({
   const internalTrend = analysis?.structure.internalTrend ?? 0;
   const generatedAt = smc.data?.generatedAt ?? null;
   const isLoading = smc.loading && !smc.data;
-  const error = smc.error ?? candles.error ?? null;
+  const error = smc.error ?? candles.error ?? radar.error ?? null;
 
   return (
     <section className="panel flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden" aria-label="Live trading opportunity workspace">
@@ -292,6 +332,60 @@ export function LivePanel({
           <Metric label="ACTIVE SETUPS" value={String(analysis?.metrics.active ?? "—")} detail="waiting / triggered / model open" />
           <Metric label="ACTIVE ZONES" value={String((analysis?.activeFvgs.length ?? 0) + (analysis?.activeOrderBlocks.length ?? 0))} detail="unmitigated FVG + OB" />
         </div>
+        <section className="rounded-lg border border-[#34506a] bg-[#0d1822] p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[10px] font-extrabold tracking-[0.08em] text-[#c1d3e2]">
+              <Radar className="w-3.5 h-3.5 text-[#73a8e8]" /> CROSS-MARKET OPPORTUNITY RADAR
+            </div>
+            <span className="text-[9px] text-[#8193a3]">
+              {radar.data ? radar.data.scanned + " / " + radar.data.items.length + " feeds · " + radar.data.activeSetups + " active" : "scanning core markets…"}
+            </span>
+          </div>
+          {radarPlans.length > 0 ? (
+            <>
+              <div className="text-[8px] text-[#687e90]">Closest planned entries first · proximity is not a quality score or entry trigger</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-1.5">
+                {radarPlans.map((plan) => (
+                  <button
+                    key={plan.symbol + "-" + plan.id}
+                    type="button"
+                    onClick={() => { onFocus(plan.symbol); setSelectedSetupId(plan.id); }}
+                    className="rounded-md border border-[#263d50] bg-[#0a141d] hover:bg-[#132230] p-2 text-left min-w-0"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-extrabold text-[#d5e0e9] truncate">{plan.symbol} · {plan.direction === "bullish" ? "LONG" : "SHORT"}</span>
+                      <span className={cn("rounded border px-1.5 py-0.5 text-[8px] font-bold", statusTone(plan.status))}>{statusLabel(plan.status)}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 mt-2 text-[8px]">
+                      <span className="text-[#687e90]">ENTRY <b className="block text-[#73a8e8] text-[10px] tnum">{fmtPrice(plan.entryPrice, decimals)}</b></span>
+                      <span className="text-[#687e90]">STOP <b className="block text-[#ef9a9e] text-[10px] tnum">{fmtPrice(plan.stopPrice, decimals)}</b></span>
+                      <span className="text-[#687e90]">TARGET <b className="block text-[#86d6b8] text-[10px] tnum">{fmtPrice(plan.targetPrice, decimals)}</b></span>
+                    </div>
+                    <div className="text-[8px] text-[#8193a3] mt-1">
+                      {plan.distanceToEntryPct == null ? "distance n/a" : plan.distanceToEntryPct.toFixed(2) + "% from last close"} · {plan.marketName}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="rounded-md border border-dashed border-[#263746] px-3 py-3 text-[9px] text-[#8193a3]">
+              {radar.loading && !radar.data
+                ? "Scanning the core instrument set for closed-bar sweep → MSS → FVG retest plans…"
+                : radar.data?.failed === radar.data?.items.length && radar.data.items.length > 0
+                  ? "Market radar could not retrieve any of the selected provider feeds. Check provider health and data coverage."
+                  : "No active plans across the core scan universe on this timeframe. The engine will display a plan only after its closed-bar conditions exist."}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[8px] text-[#687e90]">
+            {(radar.data?.items ?? []).map((item) => (
+              <button key={item.symbol} type="button" onClick={() => onFocus(item.symbol)} className="hover:text-[#c1d0dc]">
+                {item.symbol}: {item.error ? "DATA GAP" : trendText(item.trend) + " · " + item.activeSetups.length + " plans"}
+              </button>
+            ))}
+            {radar.data?.failed ? <span>{radar.data.failed} feed error(s)</span> : null}
+          </div>
+        </section>
 
         <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,0.9fr)] gap-2">
           <div className="min-w-0 space-y-2">
