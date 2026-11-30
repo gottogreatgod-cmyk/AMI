@@ -86,6 +86,14 @@ export const INSTRUMENTS: Instrument[] = [
     note: "PAXG is a 1:1 troy-ounce gold-backed token; 24/7 proxy for spot gold (XAU).",
   },
 
+  // ---- Spot gold (Yahoo public chart API; intraday research proxy) --------
+  {
+    symbol: "XAUUSD=X", name: "Gold spot (XAU/USD)", assetClass: "forex", venue: "Spot FX / metals (via Yahoo)",
+    provider: "yahoo", providerSymbol: "XAUUSD=X", decimals: 2,
+    feeBpsPerSide: 0.8, slipBpsPerSide: 1.2, mmr: 0.01, session: "forex",
+    note: "Indicative spot-gold research feed; verify provider symbol, broker spread and contract sizing before comparing with a broker CFD.",
+  },
+
   // ---- Futures / index / FX (Yahoo public chart API) --------------------
   {
     symbol: "NQ=F", name: "E-mini Nasdaq-100 (continuous)", assetClass: "futures", venue: "CME (via Yahoo)",
@@ -134,6 +142,7 @@ export const COVERAGE: Record<
   Partial<Record<Timeframe, { maxDays: number; source?: Timeframe; note: string }>>
 > = {
   binance: {
+    "5m": { maxDays: 4000, note: "native 5m" },
     "15m": { maxDays: 4000, note: "native 15m" },
     "45m": { maxDays: 4000, source: "15m", note: "aggregated from native 15m (causal; Binance has no 45m kline)" },
     "1h": { maxDays: 4000, note: "native 1h" },
@@ -143,6 +152,7 @@ export const COVERAGE: Record<
     "1w": { maxDays: 4000, note: "native 1w" },
   },
   yahoo: {
+    "5m": { maxDays: 60, note: "Yahoo 5m intraday cap ≈ 60 days" },
     "15m": { maxDays: 60, note: "Yahoo 15m intraday cap ≈ 60 days" },
     "45m": { maxDays: 60, source: "15m", note: "aggregated from 15m (Yahoo cap ≈ 60 days)" },
     "1h": { maxDays: 730, note: "Yahoo 1h intraday cap ≈ 730 days" },
