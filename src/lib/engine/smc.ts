@@ -96,6 +96,7 @@ export interface SmcEvaluation {
   targetPrice: number;
   atr: number;
   bar: { time: number; open: number; high: number; low: number; close: number; volume: number };
+  configSnapshot: SmcConfig;
   confluenceTrace: SmcConfluenceEvidence[];
 }
 
@@ -416,6 +417,7 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
             targetPrice: target,
             atr: a,
             bar: { time: bar.t, open: bar.o, high: bar.h, low: bar.l, close: bar.c, volume: bar.v },
+            configSnapshot: { ...cfg },
             confluenceTrace: trace,
           });
           if (failedRequired.length > 0) {

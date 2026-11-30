@@ -56,6 +56,7 @@ describe("AMI SMC lifecycle", () => {
     expect(setup?.confluenceTrace.find((item) => item.key === "order-block-overlap")?.mode).toBe("supporting");
     expect(result.evaluations.some((item) => item.status === "QUALIFIED")).toBe(true);
     expect(result.evaluations[0]?.bar.time).toBeGreaterThan(0);
+    expect(result.evaluations[0]?.configSnapshot.pivotLength).toBe(2);
     expect(setup?.direction).toBe("bullish");
     expect(setup?.entryIndex).toBe(23);
     expect(setup?.actualEntry).toBe(100.2);

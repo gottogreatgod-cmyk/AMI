@@ -114,6 +114,25 @@ interface SmcResponse {
       engineVersion: string;
       bar: { time: number; open: number; high: number; low: number; close: number; volume: number };
       atr: number;
+      configSnapshot: {
+        pivotLength: number;
+        internalPivotLength: number;
+        equalLiquidityToleranceAtr: number;
+        maxBarsAfterSweep: number;
+        minDisplacementAtr: number;
+        minFvgAtr: number;
+        orderBlockLookback: number;
+        requireOrderBlockOverlap: boolean;
+        requirePremiumDiscount: boolean;
+        orderBlockMode: "required" | "supporting" | "observe";
+        premiumDiscountMode: "required" | "supporting" | "observe";
+        sessionMode: "required" | "supporting" | "observe";
+        stopBufferAtr: number;
+        targetR: number;
+        maxHoldingBars: number;
+        maxSetups: number;
+        sessionFilter: "any" | "london" | "new-york" | "asia";
+      };
     }>;
     totalEvents: number;
     totalEvaluations: number;
@@ -717,6 +736,8 @@ export function LivePanel({
                         <div className="rounded border border-[#1f303d] p-2 text-[8px] text-[#687e90]">
                           CONFIG VERSION {selectedAudit.configVersion} · ENGINE {selectedAudit.engineVersion}
                           <div className="mt-1">CANDLE O {selectedAudit.bar.open} · H {selectedAudit.bar.high} · L {selectedAudit.bar.low} · C {selectedAudit.bar.close} · ATR {selectedAudit.atr.toFixed(4)}</div>
+                          <div className="mt-1">ENGINE CONFIG: pivot {selectedAudit.configSnapshot.pivotLength} · internal {selectedAudit.configSnapshot.internalPivotLength} · displacement {selectedAudit.configSnapshot.minDisplacementAtr} ATR · FVG {selectedAudit.configSnapshot.minFvgAtr} ATR · target {selectedAudit.configSnapshot.targetR}R · max hold {selectedAudit.configSnapshot.maxHoldingBars} bars</div>
+                          <div className="mt-1">CONFLUENCES: OB {selectedAudit.configSnapshot.orderBlockMode} · P/D {selectedAudit.configSnapshot.premiumDiscountMode} · session {selectedAudit.configSnapshot.sessionMode} ({selectedAudit.configSnapshot.sessionFilter})</div>
                         </div>
                       )}
                       <div className="text-[8px] text-[#687e90]">Original evidence and its settings snapshot are retained; changing chart visibility does not affect the record.</div>
@@ -733,11 +754,27 @@ export function LivePanel({
               </div>
               <div className="space-y-1.5">
                 {(smc.data?.trace.evaluations ?? []).slice(0, 6).map((item) => (
-                  <div key={item.id + "-" + String(item.configVersion)} className="flex items-center justify-between gap-2 border-t border-[#182734] first:border-0 pt-1.5 text-[9px]">
-                    <span className="text-[#c1d0dc]">{item.direction.toUpperCase()} · {item.id.slice(-8)}</span>
-                    <span className={item.status === "REJECTED" ? "text-[#ef777d]" : "text-[#4bc39a]"}>{item.status} · V{item.configVersion}</span>
-                    <span className="text-[#687e90]">{fmtTime(item.createdAt)}</span>
-                  </div>
+                  <details key={item.id + "-" + String(item.configVersion) + "-" + item.engineVersion} className="border-t border-[#182734] first:border-0 pt-1.5 text-[9px]">
+                    <summary className="flex cursor-pointer items-center justify-between gap-2">
+                      <span className="text-[#c1d0dc]">{item.direction.toUpperCase()} · {item.id.slice(-8)}</span>
+                      <span className={item.status === "REJECTED" ? "text-[#ef777d]" : "text-[#4bc39a]"}>{item.status} · V{item.configVersion}</span>
+                      <span className="text-[#687e90]">{fmtTime(item.createdAt)}</span>
+                    </summary>
+                    <div className="mt-2 space-y-1.5 pl-2">
+                      {item.confluenceTrace.map((evidence) => (
+                        <div key={evidence.key} className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[#c1d0dc]">{evidence.label} · {evidence.mode === "core" ? "CORE" : evidence.mode.toUpperCase()}</div>
+                            <div className="text-[#687e90]">{evidence.detail}</div>
+                            {evidence.value != null && <div className="text-[#687e90]">Value: {typeof evidence.value === "number" ? evidence.value.toFixed(4) : evidence.value}</div>}
+                          </div>
+                          <span className={evidence.state === "passed" ? "text-[#4bc39a]" : evidence.state === "failed" ? "text-[#ef777d]" : "text-[#e7b86d]"}>{evidence.state.toUpperCase()}</span>
+                        </div>
+                      ))}
+                      <div className="text-[#687e90]">Candle O {item.bar.open} · H {item.bar.high} · L {item.bar.low} · C {item.bar.close} · ATR {item.atr.toFixed(4)}</div>
+                      <div className="text-[#687e90]">Engine {item.engineVersion} · target {item.configSnapshot.targetR}R · pivot {item.configSnapshot.pivotLength} · session {item.configSnapshot.sessionFilter} ({item.configSnapshot.sessionMode})</div>
+                    </div>
+                  </details>
                 ))}
                 {(!smc.data?.trace.evaluations || smc.data.trace.evaluations.length === 0) && <div className="text-[9px] text-[#687e90]">No SMC setup candidates recorded yet. Engine events are still retained as they occur.</div>}
               </div>

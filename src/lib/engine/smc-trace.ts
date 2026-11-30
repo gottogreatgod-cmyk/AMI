@@ -72,7 +72,7 @@ export async function persistSmcTrace(args: {
     const evaluationRows = readArray<StoredSmcEvaluation>(existing?.evaluations);
     const evaluationMap = new Map(evaluationRows.map((evaluation) => [evaluation.evaluationKey, evaluation]));
     for (const evaluation of args.evaluations) {
-      const key = evaluation.id + "@" + String(args.settingsVersion);
+      const key = evaluation.id + "@" + String(args.settingsVersion) + "@" + args.engineVersion + "@" + JSON.stringify(evaluation.configSnapshot);
       const currentSetup = args.setups.find((setup) => setup.id === evaluation.id);
       const previous = evaluationMap.get(key);
       if (previous) {

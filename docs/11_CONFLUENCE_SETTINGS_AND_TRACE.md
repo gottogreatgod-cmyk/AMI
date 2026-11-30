@@ -22,7 +22,7 @@ The mandatory SMC core remains confirmed liquidity sweep → opposite structure 
 
 ## Trace persistence
 
-SmcTraceLedger is user-, symbol- and timeframe-scoped. It stores unique engine events and setup evaluations, including rejected candidates, the evaluated candle OHLCV, ATR, confluence evidence, settings version, full settings snapshot and engine version. Re-evaluating the same deterministic candidate under a later settings version creates a distinct evaluation record; original evidence and its config snapshot are not rewritten. Lifecycle status may advance while the original evaluation snapshot remains intact.
+SmcTraceLedger is user-, symbol- and timeframe-scoped. It stores unique engine events and setup evaluations, including rejected candidates, the evaluated candle OHLCV, ATR, confluence evidence, settings version, full workspace settings snapshot, effective SMC engine configuration and engine version. Re-evaluating the same deterministic candidate under a later settings version creates a distinct evaluation record; original evidence and its config snapshot are not rewritten. Lifecycle status may advance while the original evaluation snapshot remains intact.
 
 ## Pine and server boundary
 
