@@ -259,23 +259,33 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
     const sweptHighPool = liquidityPools.find((pool) =>
       pool.side === "buy-side" && !pool.swept && i > pool.formedIndex && bar.h > pool.price && bar.c < pool.price
     );
-    if (sweptLowPool) {
-      sweptLowPool.swept = true;
-      sweep = { direction: "bullish", index: i, extreme: bar.l, level: sweptLowPool.price, pivotIndex: sweptLowPool.secondPivotIndex };
-      events.push({ type: "SWEEP", direction: "bullish", index: i, time: bar.t, price: bar.l, detail: "equal-low sell-side liquidity swept and reclaimed" });
-    } else if (low && low.index !== sweptLow && bar.l < low.price && bar.c > low.price) {
-      sweep = { direction: "bullish", index: i, extreme: bar.l, level: low.price, pivotIndex: low.index };
-      sweptLow = low.index;
-      events.push({ type: "SWEEP", direction: "bullish", index: i, time: bar.t, price: bar.l, detail: "sell-side swing liquidity swept and reclaimed" });
-    }
-    if (sweptHighPool) {
-      sweptHighPool.swept = true;
-      sweep = { direction: "bearish", index: i, extreme: bar.h, level: sweptHighPool.price, pivotIndex: sweptHighPool.secondPivotIndex };
-      events.push({ type: "SWEEP", direction: "bearish", index: i, time: bar.t, price: bar.h, detail: "equal-high buy-side liquidity swept and reclaimed" });
-    } else if (high && high.index !== sweptHigh && bar.h > high.price && bar.c < high.price) {
-      sweep = { direction: "bearish", index: i, extreme: bar.h, level: high.price, pivotIndex: high.index };
-      sweptHigh = high.index;
-      events.push({ type: "SWEEP", direction: "bearish", index: i, time: bar.t, price: bar.h, detail: "buy-side swing liquidity swept and reclaimed" });
+    const sweptSwingLow = !!low && low.index !== sweptLow && bar.l < low.price && bar.c > low.price;
+    const sweptSwingHigh = !!high && high.index !== sweptHigh && bar.h > high.price && bar.c < high.price;
+    const bullishSweep = !!sweptLowPool || sweptSwingLow;
+    const bearishSweep = !!sweptHighPool || sweptSwingHigh;
+
+    // A candle that raids both sides is ambiguous; do not let source-code order
+    // decide the bias or create a directional MSS candidate from it.
+    if (bullishSweep && !bearishSweep) {
+      if (sweptLowPool) {
+        sweptLowPool.swept = true;
+        sweep = { direction: "bullish", index: i, extreme: bar.l, level: sweptLowPool.price, pivotIndex: sweptLowPool.secondPivotIndex };
+        events.push({ type: "SWEEP", direction: "bullish", index: i, time: bar.t, price: bar.l, detail: "equal-low sell-side liquidity swept and reclaimed" });
+      } else if (low) {
+        sweep = { direction: "bullish", index: i, extreme: bar.l, level: low.price, pivotIndex: low.index };
+        sweptLow = low.index;
+        events.push({ type: "SWEEP", direction: "bullish", index: i, time: bar.t, price: bar.l, detail: "sell-side swing liquidity swept and reclaimed" });
+      }
+    } else if (bearishSweep && !bullishSweep) {
+      if (sweptHighPool) {
+        sweptHighPool.swept = true;
+        sweep = { direction: "bearish", index: i, extreme: bar.h, level: sweptHighPool.price, pivotIndex: sweptHighPool.secondPivotIndex };
+        events.push({ type: "SWEEP", direction: "bearish", index: i, time: bar.t, price: bar.h, detail: "equal-high buy-side liquidity swept and reclaimed" });
+      } else if (high) {
+        sweep = { direction: "bearish", index: i, extreme: bar.h, level: high.price, pivotIndex: high.index };
+        sweptHigh = high.index;
+        events.push({ type: "SWEEP", direction: "bearish", index: i, time: bar.t, price: bar.h, detail: "buy-side swing liquidity swept and reclaimed" });
+      }
     }
     if (sweep && i - sweep.index > cfg.maxBarsAfterSweep) sweep = null;
 
@@ -305,7 +315,7 @@ export function calculateSmc(symbol: string, timeframe: string, bars: Bar[], ove
     // MSS: sweep -> opposite swing break -> displacement -> 3-candle FVG.
     if (sweep && i > sweep.index && i >= 2 && !Number.isNaN(a) && sessionAllowed(bar.t, cfg.sessionFilter)) {
       const bull = sweep.direction === "bullish";
-      const structureBreak = bull ? (upBreak || (!!high && bar.c > high.price)) : (downBreak || (!!low && bar.c < low.price));
+      const structureBreak = bull ? upBreak : downBreak;
       const body = Math.abs(bar.c - bar.o), range = Math.max(bar.h - bar.l, 1e-12);
       const displacement = body >= a * cfg.minDisplacementAtr && body / range >= 0.5 && (bull ? bar.c > bar.o : bar.c < bar.o);
       const top = bull ? bar.l : bars[i - 2].l;
