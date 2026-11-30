@@ -88,6 +88,8 @@ export const STARTER_STRATEGIES: StrategyConfig[] = [
       lookback: 20,
       smc: {
         pivotLength: 3,
+        internalPivotLength: 2,
+        equalLiquidityToleranceAtr: 0.1,
         maxBarsAfterSweep: 20,
         minDisplacementAtr: 0.8,
         minFvgAtr: 0.05,
