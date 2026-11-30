@@ -531,7 +531,7 @@ function Metric({ label, value, detail, tone }: { label: string; value: string; 
   return (
     <div className="rounded-lg border border-[#1e303d] bg-[#0d1720] px-3 py-2 min-w-0">
       <div className="text-[8px] font-bold tracking-[0.08em] text-[#687e90] truncate">{label}</div>
-      <div className={cn("text-[14px] font-extrabold tnum truncate mt-0.5", tone ?? "text-[#d5e0e9]"}>{value}</div>
+      <div className={cn("text-[14px] font-extrabold tnum truncate mt-0.5", tone ?? "text-[#d5e0e9]")}>{value}</div>
       <div className="text-[8px] text-[#687e90] truncate mt-0.5">{detail}</div>
     </div>
   );
