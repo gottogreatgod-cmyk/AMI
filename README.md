@@ -10,7 +10,8 @@ One persistent, dark, information-dense quant workstation that replaces page/tab
 - **Scoring deliberately not by return** — profit factor, t-statistic, trade count, drawdown, and a split-sample check that catches edges which only existed in one half of history.
 - **Auto-review** — every run produces findings and up to four concrete changes; one click forks a new version and re-runs it, so each suggestion becomes a measured answer rather than an opinion.
 - **Lab** — one rule set across many markets at once, live progress per market, stored runs, and a leaderboard ranked by robustness.
-- **Analyst** — a live desk briefing from deterministic market data (trend votes, volatility regimes, session board, data-days, calendar and confluence).\n- **SMC + TradingView companion** — confirmed swing structure, liquidity sweeps, BOS/CHoCH, MSS, FVG/OB zones, setup lifecycle, a Pine v6 strategy/dashboard, per-user webhook credentials, persistent event tape and an AMI Bridge workspace. Research only; Pine results are not the canonical portfolio backtest.
+- **Analyst** — a live desk briefing from deterministic market data (trend votes, volatility regimes, session board, data-days, calendar and confluence).
+- **Pine strategies** — `pine/ami_bias_engine.pine` preserves Donchian / TS-momentum quant presets; `pine/ami_smc_engine.pine` adds SMC structure, liquidity sweeps, BOS/CHoCH, MSS, FVG/OB zones, setup lifecycle, dashboard and alerts. Both use per-user webhook credentials. AMI remains the canonical portfolio backtester.
 - **Sign-in gated** — rule sets and runs are private, scoped to your account.
 
 Sign in with the demo analyst (one click) or create an account. On the empty strategy desk, hit **"Add starter strategies"** to get the six starter rule sets — including the 300× cautionary case and the 5m SMC profile.
@@ -26,12 +27,13 @@ The 300× preset in the starter set is wiped out by its first 0.33% wick — at 
 | `docs/01_SYSTEM_ARCHITECTURE.md` | Unified architecture, module map, data flow, engine invariants, what is real now |
 | `docs/02_DATA_PROVIDERS.md` | Instrument registry, providers, coverage matrix, cost model, provenance |
 | `docs/03_ENGINE_SPEC.md` | Backtest semantics, sizing & liquidation math, scoring, auto-review rules |
-| `docs/04_STRATEGY_REGISTRY.md` | The five starter rule sets — full configs and rationale |
+| `docs/04_STRATEGY_REGISTRY.md` | The six starter rule sets — full configs and rationale |
 | `docs/05_API_SPEC.md` | Every endpoint with request/response contracts |
 | `docs/06_UI_WORKSTATION_SPEC.md` | Layout, panels, modes, reading the screen |
 | `docs/07_ANALYST_SPEC.md` | Confluence engine, session board, calendar digest, LLM briefing contract |
 | `docs/08_RESEARCH_REPORT.md` | Campaign results: 100-day sweep + 3-year rerun, findings, recommendations |
-| `docs/09_OPERATIONS.md` | Running, scripts, environment, honest limitations |\n| `docs/10_SMC_TRADINGVIEW.md` | SMC definitions, Pine companion, setup lifecycle, webhook security and installation |
+| `docs/09_OPERATIONS.md` | Running, scripts, environment, honest limitations |
+| `docs/10_SMC_TRADINGVIEW.md` | SMC definitions, Pine companion, setup lifecycle, webhook security and installation |
 
 ## Stack
 
