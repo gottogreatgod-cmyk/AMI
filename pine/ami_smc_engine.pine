@@ -8,7 +8,7 @@
 //@version=6
 strategy("AMI SMC Bias Engine", shorttitle="AMI SMC", overlay=true,
      initial_capital=10000, currency=currency.USD, default_qty_type=strategy.fixed,
-     pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.06,
+     pyramiding=0, commission_type=strategy.commission.percent, commission_value=0.02,
      slippage=0, process_orders_on_close=false, calc_on_every_tick=false,
      max_boxes_count=100, max_lines_count=200, max_labels_count=200, max_bars_back=1500)
 
@@ -90,27 +90,6 @@ f_position(string p) =>
      p == "Top left" ? position.top_left :
      p == "Bottom left" ? position.bottom_left : position.top_right
 
-f_emit(string eventName, string eventId, int direction, float price, float stopPrice, string detailJson) =>
-    if sendWebhook and str.length(webhookToken) == 64
-        string stopText = na(stopPrice) ? "null" : str.tostring(stopPrice, format.mintick)
-        string symbolOut = str.length(amiSymbol) > 0 ? amiSymbol : syminfo.ticker
-        string payload = "{\"v\":1,\"token\":\"" + webhookToken +
-             "\",\"event\":\"" + eventName +
-             "\",\"eventKey\":\"" + symbolOut + ":" + timeframe.period + ":" + str.tostring(time_close) + ":" + eventName + ":" + eventId +
-             "\",\"setupId\":\"" + eventId +
-             "\",\"symbol\":\"" + symbolOut +
-             "\",\"tvTicker\":\"" + syminfo.tickerid +
-             "\",\"tf\":\"" + timeframe.period +
-             "\",\"preset\":\"" + amiPreset +
-             "\",\"dir\":" + str.tostring(direction) +
-             ",\"price\":" + str.tostring(price, format.mintick) +
-             ",\"stop\":" + stopText +
-             ",\"htfBias\":" + str.tostring(htfBias) +
-             ",\"atr\":" + str.tostring(atrValue, format.mintick) +
-             ",\"barTime\":" + str.tostring(time_close) +
-             ",\"details\":" + detailJson + "}"
-        alert(payload, alert.freq_once_per_bar_close)
-
 f_add_zone(box[] store, int left, float top, float bottom, color fill, color border) =>
     box b = box.new(left=left, top=top, right=bar_index + 1, bottom=bottom,
          xloc=xloc.bar_index, extend=extend.right, bgcolor=fill, border_color=border)
@@ -147,6 +126,26 @@ bool htfLongOk = not htfEnabled or (biasMode == "Range neutral" ? htfBias == 1 :
 bool htfShortOk = not htfEnabled or (biasMode == "Range neutral" ? htfBias == 1 : htfBias == -1)
 
 float atrValue = ta.atr(atrLen)
+f_emit(string eventName, string eventId, int direction, float price, float stopPrice, string detailJson) =>
+    if sendWebhook and str.length(webhookToken) == 64
+        string stopText = na(stopPrice) ? "null" : str.tostring(stopPrice, format.mintick)
+        string symbolOut = str.length(amiSymbol) > 0 ? amiSymbol : syminfo.ticker
+        string payload = "{\"v\":1,\"token\":\"" + webhookToken +
+             "\",\"event\":\"" + eventName +
+             "\",\"eventKey\":\"" + symbolOut + ":" + timeframe.period + ":" + str.tostring(time_close) + ":" + eventName + ":" + eventId +
+             "\",\"setupId\":\"" + eventId +
+             "\",\"symbol\":\"" + symbolOut +
+             "\",\"tvTicker\":\"" + syminfo.tickerid +
+             "\",\"tf\":\"" + timeframe.period +
+             "\",\"preset\":\"" + amiPreset +
+             "\",\"dir\":" + str.tostring(direction) +
+             ",\"price\":" + str.tostring(price, format.mintick) +
+             ",\"stop\":" + stopText +
+             ",\"htfBias\":" + str.tostring(htfBias) +
+             ",\"atr\":" + str.tostring(atrValue, format.mintick) +
+             ",\"barTime\":" + str.tostring(time_close) +
+             ",\"details\":" + detailJson + "}"
+        alert(payload, alert.freq_once_per_bar_close)
 float quantEma = ta.ema(close, quantLength)
 float quantMomentum = close - close[quantLength]
 float quantMid = (ta.highest(high, quantLength)[1] + ta.lowest(low, quantLength)[1]) / 2
@@ -236,6 +235,8 @@ var int lastExternalHighBar = na
 var int lastExternalLowBar = na
 var int lastBrokenHighBar = na
 var int lastBrokenLowBar = na
+var int lastExternalBrokenHighBar = na
+var int lastExternalBrokenLowBar = na
 var int lastSweptHighBar = na
 var int lastSweptLowBar = na
 var int externalTrend = 0
@@ -260,9 +261,9 @@ bool internalBullBreak = barstate.isconfirmed and not na(lastInternalHigh) and
 bool internalBearBreak = barstate.isconfirmed and not na(lastInternalLow) and
      close < lastInternalLow and lastInternalLowBar != lastBrokenLowBar
 bool externalBullBreak = barstate.isconfirmed and not na(lastExternalHigh) and
-     close > lastExternalHigh and lastExternalHighBar != lastBrokenHighBar
+     close > lastExternalHigh and lastExternalHighBar != lastExternalBrokenHighBar
 bool externalBearBreak = barstate.isconfirmed and not na(lastExternalLow) and
-     close < lastExternalLow and lastExternalLowBar != lastBrokenLowBar
+     close < lastExternalLow and lastExternalLowBar != lastExternalBrokenLowBar
 
 if internalBullBreak
     lastBrokenHighBar := lastInternalHighBar
@@ -272,12 +273,14 @@ if internalBearBreak
     internalTrend := -1
 
 if externalBullBreak
+    lastExternalBrokenHighBar := lastExternalHighBar
     string structureType = externalTrend == -1 ? "CHOCH" : "BOS"
     externalTrend := 1
     if showBosChoch
         label.new(bar_index, high, structureType, style=label.style_label_down, color=color.new(color.green, 15), textcolor=color.white, size=size.tiny)
     f_emit(structureType, "ext-up-" + str.tostring(lastExternalHighBar), 1, lastExternalHigh, na, "{\"scope\":\"external\"}")
 if externalBearBreak
+    lastExternalBrokenLowBar := lastExternalLowBar
     string structureType = externalTrend == 1 ? "CHOCH" : "BOS"
     externalTrend := -1
     if showBosChoch
@@ -286,8 +289,8 @@ if externalBearBreak
 
 plot(showInternal ? lastInternalHigh : na, "Internal high", color=color.new(color.green, 82), style=plot.style_stepline)
 plot(showInternal ? lastInternalLow : na, "Internal low", color=color.new(color.red, 82), style=plot.style_stepline)
-plot(showExternal ? lastExternalHigh : na, "External buy-side liquidity", color=color.new(color.red, 45), linewidth=1, style=plot.style_stepline)
-plot(showExternal ? lastExternalLow : na, "External sell-side liquidity", color=color.new(color.green, 45), linewidth=1, style=plot.style_stepline)
+plot(showExternal and showLiquidityLevels ? lastExternalHigh : na, "External buy-side liquidity", color=color.new(color.red, 45), linewidth=1, style=plot.style_stepline)
+plot(showExternal and showLiquidityLevels ? lastExternalLow : na, "External sell-side liquidity", color=color.new(color.green, 45), linewidth=1, style=plot.style_stepline)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PREMIUM / DISCOUNT
@@ -363,8 +366,8 @@ bool bullDisplacement = not na(atrValue) and close > open and candleBody >= atrV
 bool bearDisplacement = not na(atrValue) and close < open and candleBody >= atrValue * minDisplacementAtr and candleBody / candleRange >= bodyRangeMin
 bool bullFvg = bar_index >= 2 and low > high[2] and low - high[2] >= atrValue * minFvgAtr
 bool bearFvg = bar_index >= 2 and high < low[2] and low[2] - high >= atrValue * minFvgAtr
-bool bullishMss = pendingDirection == 1 and bar_index > nz(pendingSweepBar, bar_index) and not na(pendingBreakLevel) and close > pendingBreakLevel and bullDisplacement and bullFvg
-bool bearishMss = pendingDirection == -1 and bar_index > nz(pendingSweepBar, bar_index) and not na(pendingBreakLevel) and close < pendingBreakLevel and bearDisplacement and bearFvg
+bool bullishMss = barstate.isconfirmed and pendingDirection == 1 and bar_index > nz(pendingSweepBar, bar_index) and not na(pendingBreakLevel) and close > pendingBreakLevel and bullDisplacement and bullFvg
+bool bearishMss = barstate.isconfirmed and pendingDirection == -1 and bar_index > nz(pendingSweepBar, bar_index) and not na(pendingBreakLevel) and close < pendingBreakLevel and bearDisplacement and bearFvg
 
 if (bullishMss or bearishMss) and setupState == 0 and sessionOk
     bool bull = bullishMss
@@ -426,6 +429,9 @@ if (bullishMss or bearishMss) and setupState == 0 and sessionOk
             else
                 label.new(bar_index, high, "BEAR MSS + FVG", style=label.style_label_down, color=color.new(color.red, 0), textcolor=color.white, size=size.small)
             f_emit("MSS", activeSetupId, activeDirection, close, activeStop, "{\"fvgTop\":" + str.tostring(zoneTop) + ",\"fvgBottom\":" + str.tostring(zoneBottom) + "}")
+            f_emit("FVG", activeSetupId, activeDirection, zoneMid, activeStop, "{\"top\":" + str.tostring(zoneTop) + ",\"bottom\":" + str.tostring(zoneBottom) + "}")
+            if obExists
+                f_emit("ORDER_BLOCK", activeSetupId, activeDirection, (foundObTop + foundObBottom) / 2, activeStop, "{\"top\":" + str.tostring(foundObTop) + ",\"bottom\":" + str.tostring(foundObBottom) + "}")
             f_emit("SETUP_CREATED", activeSetupId, activeDirection, activeEntry, activeStop, "{\"target\":" + str.tostring(activeTarget) + ",\"targetR\":" + str.tostring(targetR) + ",\"obOverlap\":" + (obOverlap ? "true" : "false") + "}")
         else
             setupState := 0
