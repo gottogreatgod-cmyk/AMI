@@ -251,6 +251,13 @@ var int lastSweptHighBar = na
 var int lastSweptLowBar = na
 var int externalTrend = 0
 var int internalTrend = 0
+var float latestEqualHigh = na
+var float latestEqualLow = na
+var int latestEqualHighBar = na
+var int latestEqualLowBar = na
+var bool latestEqualHighSwept = true
+var bool latestEqualLowSwept = true
+var line[] equalLiquidityLines = array.new_line()
 
 if barstate.isconfirmed
     if not na(internalHighPivot)
@@ -260,11 +267,31 @@ if barstate.isconfirmed
         lastInternalLow := internalLowPivot
         lastInternalLowBar := bar_index - internalLen
     if not na(externalHighPivot)
+        int pivotBar = bar_index - swingLen
+        if not na(lastExternalHigh) and not na(atrValue) and math.abs(lastExternalHigh - externalHighPivot) <= atrValue * equalToleranceAtr
+            float equalLevel = (lastExternalHigh + externalHighPivot) / 2
+            latestEqualHigh := equalLevel
+            latestEqualHighBar := pivotBar
+            latestEqualHighSwept := false
+            line eqLine = line.new(x1=lastExternalHighBar, y1=lastExternalHigh, x2=pivotBar, y2=equalLevel,
+                 xloc=xloc.bar_index, extend=extend.right, color=color.new(color.red, 20), style=line.style_dashed, width=1)
+            array.push(equalLiquidityLines, eqLine)
+            f_emit("EQUAL_HIGHS", "eqh-" + str.tostring(pivotBar), -1, equalLevel, na, "{\"toleranceAtr\":" + str.tostring(equalToleranceAtr) + "}")
         lastExternalHigh := externalHighPivot
-        lastExternalHighBar := bar_index - swingLen
+        lastExternalHighBar := pivotBar
     if not na(externalLowPivot)
+        int pivotBar = bar_index - swingLen
+        if not na(lastExternalLow) and not na(atrValue) and math.abs(lastExternalLow - externalLowPivot) <= atrValue * equalToleranceAtr
+            float equalLevel = (lastExternalLow + externalLowPivot) / 2
+            latestEqualLow := equalLevel
+            latestEqualLowBar := pivotBar
+            latestEqualLowSwept := false
+            line eqLine = line.new(x1=lastExternalLowBar, y1=lastExternalLow, x2=pivotBar, y2=equalLevel,
+                 xloc=xloc.bar_index, extend=extend.right, color=color.new(color.green, 20), style=line.style_dashed, width=1)
+            array.push(equalLiquidityLines, eqLine)
+            f_emit("EQUAL_LOWS", "eql-" + str.tostring(pivotBar), 1, equalLevel, na, "{\"toleranceAtr\":" + str.tostring(equalToleranceAtr) + "}")
         lastExternalLow := externalLowPivot
-        lastExternalLowBar := bar_index - swingLen
+        lastExternalLowBar := pivotBar
 
 bool internalBullBreak = barstate.isconfirmed and not na(lastInternalHigh) and
      close > lastInternalHigh and lastInternalHighBar != lastBrokenHighBar
@@ -390,34 +417,44 @@ if barstate.isconfirmed and array.size(obBoxes) > 0
                 f_emit(invalidated ? "OB_INVALIDATED" : "OB_MITIGATED", "ob-end-" + str.tostring(array.get(obBornBars, zoneIndex)), direction, close, na, "{\"top\":" + str.tostring(top) + ",\"bottom\":" + str.tostring(bottom) + "}")
 
 float sweepPenetration = sweepBufferTicks * syminfo.mintick
-bool sellSideSweep = barstate.isconfirmed and not na(lastExternalLow) and
-     lastExternalLowBar != lastSweptLowBar and low < lastExternalLow - sweepPenetration and close > lastExternalLow
-bool buySideSweep = barstate.isconfirmed and not na(lastExternalHigh) and
-     lastExternalHighBar != lastSweptHighBar and high > lastExternalHigh + sweepPenetration and close < lastExternalHigh
+float sellSideLevel = not na(latestEqualLow) and not latestEqualLowSwept ? latestEqualLow : lastExternalLow
+float buySideLevel = not na(latestEqualHigh) and not latestEqualHighSwept ? latestEqualHigh : lastExternalHigh
+bool useEqualLow = not na(latestEqualLow) and not latestEqualLowSwept
+bool useEqualHigh = not na(latestEqualHigh) and not latestEqualHighSwept
+bool sellSideSweep = barstate.isconfirmed and not na(sellSideLevel) and
+     (useEqualLow or lastExternalLowBar != lastSweptLowBar) and low < sellSideLevel - sweepPenetration and close > sellSideLevel
+bool buySideSweep = barstate.isconfirmed and not na(buySideLevel) and
+     (useEqualHigh or lastExternalHighBar != lastSweptHighBar) and high > buySideLevel + sweepPenetration and close < buySideLevel
 
 if sellSideSweep
     pendingDirection := 1
     pendingSweepBar := bar_index
     pendingSweepExtreme := low
-    pendingBreakLevel := not na(lastInternalHigh) ? lastInternalHigh : lastExternalHigh
-    pendingSweepPivotBar := lastExternalLowBar
-    lastSweptLowBar := lastExternalLowBar
+    pendingBreakLevel := not na(lastInternalHigh) ? lastInternalHigh : sellSideLevel
+    pendingSweepPivotBar := useEqualLow ? latestEqualLowBar : lastExternalLowBar
+    if useEqualLow
+        latestEqualLowSwept := true
+    else
+        lastSweptLowBar := lastExternalLowBar
     sweepCount += 1
     if showSweeps
         label.new(bar_index, low, "SSL sweep", style=label.style_label_up, color=color.new(color.lime, 0), textcolor=color.black, size=size.tiny)
-    f_emit("SWEEP", "ssl-" + str.tostring(time_close), 1, low, na, "{\"side\":\"sell-side\",\"reclaimed\":true}")
+    f_emit("SWEEP", "ssl-" + str.tostring(time_close), 1, low, na, "{\"side\":\"sell-side\",\"reclaimed\":true,\"equalPool\":" + (useEqualLow ? "true" : "false") + "}")
 
 if buySideSweep
     pendingDirection := -1
     pendingSweepBar := bar_index
     pendingSweepExtreme := high
-    pendingBreakLevel := not na(lastInternalLow) ? lastInternalLow : lastExternalLow
-    pendingSweepPivotBar := lastExternalHighBar
-    lastSweptHighBar := lastExternalHighBar
+    pendingBreakLevel := not na(lastInternalLow) ? lastInternalLow : buySideLevel
+    pendingSweepPivotBar := useEqualHigh ? latestEqualHighBar : lastExternalHighBar
+    if useEqualHigh
+        latestEqualHighSwept := true
+    else
+        lastSweptHighBar := lastExternalHighBar
     sweepCount += 1
     if showSweeps
         label.new(bar_index, high, "BSL sweep", style=label.style_label_down, color=color.new(color.red, 0), textcolor=color.white, size=size.tiny)
-    f_emit("SWEEP", "bsl-" + str.tostring(time_close), -1, high, na, "{\"side\":\"buy-side\",\"reclaimed\":true}")
+    f_emit("SWEEP", "bsl-" + str.tostring(time_close), -1, high, na, "{\"side\":\"buy-side\",\"reclaimed\":true,\"equalPool\":" + (useEqualHigh ? "true" : "false") + "}")
 
 if pendingDirection != 0 and not na(pendingSweepBar) and bar_index - pendingSweepBar > maxBarsAfterSweep
     pendingDirection := 0
