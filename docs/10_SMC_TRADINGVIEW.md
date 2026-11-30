@@ -13,7 +13,8 @@ The canonical portfolio backtester in `src/lib/engine/backtest.ts` remains the s
 | `src/lib/engine/smc.ts` | Confirmed pivots, liquidity sweeps, BOS/CHoCH, MSS, displacement, FVG/OB zones, setup lifecycle and gross R statistics |
 | `src/lib/engine/smc.test.ts` | Deterministic lifecycle tests |
 | `pine/ami_smc_engine.pine` | Pine v6 overlay/strategy, drawings, dashboard, paper strategy orders and JSON alerts |
-| `src/app/api/smc/route.ts` | Authenticated read-only SMC snapshot |
+| `src/app/api/smc/route.ts` | Authenticated read-only SMC snapshot for the focused chart |
+| `src/app/api/opportunities/route.ts` | Bounded cross-market SMC opportunity radar for up to eight selected symbols |
 | `src/app/api/tv/token/route.ts` | Per-user TradingView webhook secret create/status/revoke |
 | `src/app/api/tv/webhook/route.ts` | Authenticated-by-secret webhook ingress and per-user event tape |
 | `prisma/schema.prisma` | TradingViewConnection and TradingViewEvent persistence |
@@ -33,7 +34,7 @@ The Live desk reads these authenticated endpoints:
 | `GET /api/signals` | Current states from the user's saved AMI quant strategies |
 | `GET /api/markets` | Provider quote snapshots and cross-market context |
 
-The chart can show confirmed external swing high/low, equilibrium, unswept equal-high/equal-low pools, sweep/MSS/BOS/CHoCH/retest markers, and the selected setup's FVG boundaries, planned midpoint, structural invalidation and target. The **WAITING ROOM** contains only active `WAITING`, `TRIGGERED` and simulated `OPEN` setups. Closed, invalidated and expired plans remain available in the detail view for audit context; they are not presented as opportunities awaiting entry.
+The chart can show confirmed external swing high/low, equilibrium, unswept equal-high/equal-low pools, sweep/MSS/BOS/CHoCH/retest markers, and the selected setup's FVG boundaries, planned midpoint, structural invalidation and target. A cross-market radar scans a bounded core universe (XAUUSD, GC, NQ, BTC, ETH, PAXG and EURUSD by default) and lets a plan move focus to its symbol. The **WAITING ROOM** contains only active `WAITING`, `TRIGGERED` and simulated `OPEN` setups. Closed, invalidated and expired plans remain available in the detail view for audit context; they are not presented as opportunities awaiting entry.
 
 ### Entry-plan semantics
 
@@ -51,7 +52,7 @@ The Live desk includes NQ continuous futures (`NQ=F`), VIX (`^VIX`) and Gold con
 
 ### Refresh and data freshness
 
-The workstation requests the SMC, candles, saved signals and market snapshots on a 30-second client polling interval. The markets endpoint itself caches snapshots for 30 seconds. This is periodic polling, **not a websocket tick feed**. Provider quotes may be delayed or stale, and are not executable broker prices. The scanner and setup confirmation are based on closed bars, and each panel displays the source/coverage and analysis timestamp where available. A quote entering a zone must never be confused with a confirmed closed-bar retest.
+The workstation requests the SMC, candles, saved signals, market snapshots and cross-market radar on a 30-second client polling interval. Market quote snapshots are cached for 30 seconds; short-horizon OHLC series (up to 7 requested days) are cached for 60 seconds by the data provider layer. This is periodic polling, **not a websocket tick feed**. Provider quotes may be delayed or stale, and are not executable broker prices. The scanner and setup confirmation are based on closed bars, and each panel displays the source/coverage and analysis timestamp where available. A quote entering a zone must never be confused with a confirmed closed-bar retest.
 
 The existing **DESK**, **LAB**, **ANALYST** and **BRIDGE** tabs remain available. The Bridge tab is wired into the main workstation and continues to hold TradingView token management and inbound event history. TradingView remains an outbound signal/event companion; AMI's local engine is authoritative for AMI-side analysis.
 
@@ -85,6 +86,14 @@ All routes require an authenticated AMI session except webhook POST, which uses 
 `GET /api/smc?symbol=XAUUSD%3DX&tf=5m&days=30&pivotLength=3`
 
 Returns structure, recent sweep, active FVG/OB zones, setup states, gross R summary, data-quality provenance and a research-only flag. The historical signal/stop vectors used by the backtester are intentionally omitted from the HTTP response.
+
+### Cross-market opportunity radar
+
+`GET /api/opportunities?tf=5m`
+
+Returns active SMC setups across the default core research universe: `XAUUSD=X`, `GC=F`, `NQ=F`, `BTCUSDT`, `ETHUSDT`, `PAXGUSDT` and `EURUSD=X`. An optional comma-separated `symbols` parameter can select up to eight registered non-index instruments. Per-symbol provider failures are reported independently so one unavailable feed does not hide the other markets.
+
+Each active plan includes its direction, lifecycle status, midpoint, FVG bounds, structural stop, target and distance from the latest closed-bar close. The radar has bounded provider concurrency and a 30-second response cache. Its distance ordering is only proximity to the planned entry, not a probability, profitability or strategy-quality ranking. The VIX index remains contextual and is intentionally excluded from entry scanning.
 
 ### TradingView token
 
